@@ -92,12 +92,16 @@ const terrosEvent: CalendarEventData = {
   ownerId: 'U.example',
 }
 
-function notFound(eventId: string): Error {
-  return Object.assign(new Error(`NotFound: no event ${eventId}`), {
+function terrosError(code: string, message: string): Error {
+  return Object.assign(new Error(`${code}: ${message}`), {
     name: 'TerrosApiError',
-    code: 'NotFound',
-    response: { type: 'error', error: 'NotFound' },
+    code,
+    response: { type: 'error', error: code },
   })
+}
+
+function notFound(eventId: string): Error {
+  return terrosError('NotFound', `no event ${eventId}`)
 }
 
 function fakeTerros(events: CalendarEventData[] = [terrosEvent]) {
@@ -119,6 +123,9 @@ function fakeTerros(events: CalendarEventData[] = [terrosEvent]) {
         }),
         update: vi.fn(async (input) => {
           writes.push({ route: 'calendar/event/update', input })
+          if (input.event.duration !== undefined && input.event.duration < 1) {
+            throw terrosError('InvalidRequest', 'Duration must be at least 1 minute')
+          }
           const existing = stored.get(input.event.eventId)
           if (!existing) throw notFound(input.event.eventId)
           const event = { ...existing, ...input.event }
@@ -323,6 +330,35 @@ test('the echo of a zero-duration appointment writes nothing', async () => {
   await applyWebhook({ event: instant }, client, config, secrets)
 
   expect(writes).toEqual([])
+})
+
+// Terros rejects an explicit duration under 1 minute, so resending a zero-duration event's duration fails the move and
+// Apptoto retries it.
+test('a rescheduled zero-duration appointment moves to the new start', async () => {
+  const moved = { ...apptotoEvent, start_time: rescheduled.start_time, end_time: rescheduled.start_time }
+  installApptoto([moved])
+  const { client, stored, writes } = fakeTerros([{ ...terrosEvent, duration: 0 }])
+
+  await applyWebhook({ event: moved }, client, config, secrets)
+
+  expect(writes.map(({ input }) => input)).toEqual([
+    { event: { eventId: 'Event.example', eventDate: Date.parse('2026-10-15T20:00:00Z') } },
+  ])
+  expect(stored.get('Event.example')).toMatchObject({ eventDate: Date.parse('2026-10-15T20:00:00Z'), duration: 0 })
+})
+
+test('an Apptoto change to under a minute keeps the Terros duration and still moves the start', async () => {
+  const shortened = { ...apptotoEvent, end_time: apptotoEvent.start_time }
+  const moved = { ...apptotoEvent, start_time: rescheduled.start_time, end_time: rescheduled.start_time }
+  const { client, stored, writes } = fakeTerros()
+
+  installApptoto([shortened])
+  await applyWebhook({ event: shortened }, client, config, secrets)
+  installApptoto([moved])
+  await applyWebhook({ event: moved }, client, config, secrets)
+
+  expect(writes).toHaveLength(1)
+  expect(stored.get('Event.example')).toMatchObject({ eventDate: Date.parse('2026-10-15T20:00:00Z'), duration: 90 })
 })
 
 // A retried older delivery must not undo a newer reschedule, which Apptoto Appointment Sync would then push back.

@@ -131,9 +131,9 @@ async function applyEventChange(
     return
   }
 
-  const time = toEventTime(apptotoEvent)
+  const time = timeChange(event, apptotoEvent)
   // Also stops the echo of Apptoto Appointment Sync's own write, which reports the time Terros already has.
-  if (event.eventDate === time.eventDate && event.duration === time.duration) {
+  if (!time) {
     console.log(`${event.eventId} already matches Apptoto event ${apptotoEvent.id}'s time, skipping`)
     return
   }
@@ -150,6 +150,23 @@ async function applyEventChange(
     return
   }
   console.log(`Moved ${event.eventId} to ${JSON.stringify(time)} from Apptoto event ${apptotoEvent.id}`)
+}
+
+// Only the fields that differ, because Terros rejects any explicit duration under 1 minute: resending a zero-duration
+// event's unchanged duration would fail the move, and Apptoto would retry it. Shortening a longer event to under a minute
+// can't be written at all, so its duration is kept rather than failing the webhook.
+function timeChange(
+  event: CalendarEventDataWithDetails,
+  apptotoEvent: ApptotoEvent
+): { eventDate?: number; duration?: number } | undefined {
+  const { eventDate, duration } = toEventTime(apptotoEvent)
+  const change: { eventDate?: number; duration?: number } = {}
+  if (eventDate !== event.eventDate) change.eventDate = eventDate
+  if (duration !== event.duration) {
+    if (duration >= 1) change.duration = duration
+    else console.log(`Keeping ${event.eventId}'s ${event.duration}-minute duration: Terros rejects ${duration} minutes`)
+  }
+  return Object.keys(change).length ? change : undefined
 }
 
 // Finds the Terros event whose ID Apptoto Appointment Sync set as the Apptoto event's external_id. It never creates
@@ -181,7 +198,7 @@ function isTerrosNotFound(error: unknown): boolean {
   return error instanceof Error && error.name === 'TerrosApiError' && (error as { code?: unknown }).code === 'NotFound'
 }
 
-export function toEventTime(apptotoEvent: Pick<ApptotoEvent, 'id' | 'start_time' | 'end_time'>): {
+function toEventTime(apptotoEvent: Pick<ApptotoEvent, 'id' | 'start_time' | 'end_time'>): {
   eventDate: number
   duration: number
 } {
