@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/@terros-inc/cli/configSchema.json",
-  "appId": "App.example",
+  "appId": "App.iMiMHd69Tk3p5ytH7vBw0",
   "scripts": [
     {
       "name": "Apptoto Appointment Sync",
