@@ -90,6 +90,21 @@ done
 
 The app does not auto-register subscriptions. Manual portal or API setup is required. See Apptoto's [webhook payload and delivery documentation](https://apidocs.apptoto.com/reference/webhook-payloads) for delivery behavior; webhook requests are unsigned, so do not omit the URL key.
 
+## Trial-account test plan
+
+Run this after publishing against a disposable Apptoto trial account. Use only synthetic records, such as an account named **Example Household** and appointments titled **Trial reminder check**. Keep the Apptoto delivery log and both Connect script run logs open while testing.
+
+1. Turn `dryRun` off for both scripts. In Terros, create a future **Trial reminder check** appointment linked to **Example Household**. Confirm that exactly one event appears on the configured Apptoto calendar with the same time and the account's synthetic participant details.
+2. Move the Terros appointment. Confirm that the existing Apptoto event moves instead of a second event being created.
+3. Cancel the Terros appointment. Confirm that the Apptoto event is deleted or cancelled and will send no reminder.
+4. Create a fresh linked test appointment for each remaining scenario. From Apptoto's webhook test or delivery tools, fire or simulate `participant_confirmed`, `participant_not_coming`, and `participant_needs_reschedule`. After each delivery, confirm that the linked Terros account moves to the configured stage. Repeat one response whose mapping is blank and confirm that the account's stage does not change.
+5. Change a fresh event's time in Apptoto and deliver `event_updated`. Confirm that the linked Terros appointment moves to the new start time and duration, with no duplicate appointment.
+6. Delete a fresh event in Apptoto and deliver `event_deleted`. Confirm that the linked Terros appointment is cancelled or removed.
+7. Send a webhook once without the URL's `apiKey` and once with a placeholder wrong value. Confirm that both requests are rejected, neither appears as a Connect script run, and no Terros account or appointment changes.
+8. Deliver an event webhook whose `external_id` is a synthetic value that does not identify a Terros event. Confirm that the delivery succeeds without creating or changing a Terros appointment.
+
+For every accepted delivery, confirm a successful entry in Apptoto's delivery log and the corresponding Connect run log. Remove the synthetic records and rotate the dedicated webhook API key when the test is complete.
+
 ## Limits and scope
 
 - One Apptoto calendar is supported per install. Use another install for another calendar.
