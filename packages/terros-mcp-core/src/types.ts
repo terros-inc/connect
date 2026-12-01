@@ -105,6 +105,7 @@ export type OpenAPISchema = {
       url: string
     },
   ]
+  tags?: { name: string; description?: string }[]
   paths: {
     [path: string]: {
       post: {

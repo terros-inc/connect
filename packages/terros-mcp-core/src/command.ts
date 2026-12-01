@@ -6,6 +6,7 @@ import type { Endpoint, EndpointGroups } from './endpoint.ts'
  */
 export type CommandNode = {
   endpoint?: Endpoint
+  description?: string
   children: Map<string, CommandNode>
 }
 
@@ -39,6 +40,7 @@ export function buildCommandTree(endpoints: EndpointGroups): CommandNode {
           child = { children: new Map() }
           node.children.set(word, child)
         }
+        if (node === root && endpoint.groupDescription) child.description ??= endpoint.groupDescription
         node = child
       }
       if (node.endpoint) {
