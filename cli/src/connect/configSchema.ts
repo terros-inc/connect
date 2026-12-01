@@ -1,9 +1,9 @@
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { cwd } from 'node:process'
+import { join } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
-import { CONFIG_FILE_NAME } from './constants'
-import { CONNECT_PERMISSION_TYPES } from './permissionTypes'
+import { CONNECT_PERMISSION_TYPES } from './permissionTypes.ts'
+import { CONFIG_FILE_NAME } from './constants.ts'
 
 export const ScriptType = z.enum(['incoming', 'outgoing', 'scheduled'])
 
