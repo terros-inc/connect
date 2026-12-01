@@ -194,6 +194,30 @@ describe('a built-in nothing lands on', () => {
 })
 
 describe('an endpoint command', () => {
+  it('keeps a leading-zero account match source ID exactly as typed', async () => {
+    vi.mocked(loadEndpoints).mockResolvedValue(parseEndpoints(schemaWithParameter('/account/match', 'sourceId')))
+
+    await main(['account', 'match', '--sourceId', '00123'])
+
+    expect(call).toHaveBeenCalledExactlyOnceWith('/account/match', { sourceId: '00123' })
+  })
+
+  it('keeps a leading-zero nested account search query exactly as typed', async () => {
+    const document = JSON.parse(spec('/account/list'))
+    document.paths['/account/list'].post.requestBody.content['application/json'].schema.properties = {
+      searchInput: { type: 'object', properties: { query: { type: 'string' } } },
+      size: { type: 'number' },
+    }
+    vi.mocked(loadEndpoints).mockResolvedValue(parseEndpoints(JSON.stringify(document)))
+
+    await main(['account', 'list', '--searchInput.query', '00123', '--size', '5'])
+
+    expect(call).toHaveBeenCalledExactlyOnceWith('/account/list', {
+      searchInput: { query: '00123' },
+      size: 5,
+    })
+  })
+
   it.each([
     'user@example.test',
     'U.smith@example.com',

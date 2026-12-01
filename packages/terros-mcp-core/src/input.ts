@@ -325,6 +325,12 @@ export function getStringLiteralValues(type: string): string[] | undefined {
   return values.every((value) => value !== undefined) ? values : undefined
 }
 
+/** Whether a scalar parameter accepts only string values (and optionally null). */
+export function isStringParameterType(type: string): boolean {
+  const members = splitTopLevelUnion(type).filter((member) => member !== 'null')
+  return members.length > 0 && members.every((member) => member === 'string' || getStringLiteral(member) !== undefined)
+}
+
 export function getArrayItemTypes(type: string): string[] | undefined {
   const members = splitTopLevelUnion(type)
   if (members.length !== 1 || !type.endsWith('[]')) return undefined
