@@ -63,6 +63,12 @@ function getSchemaType(schema: Schema, components: Components, depth = DEFAULT_T
 
   if ('const' in schema) return JSON.stringify(schema.const)
 
+  if ('allOf' in schema && schema.allOf) {
+    const fields = getObjectFields(schema, components)
+    if (fields) return depth <= 0 ? 'object' : formatObjectFields(fields, components, depth)
+    return getAllOfType(schema.allOf, components, depth)
+  }
+
   if ('type' in schema) {
     if (Array.isArray(schema.type)) return [...new Set(schema.type)].join(' | ')
     if (schema.type === 'array') {
@@ -82,11 +88,6 @@ function getSchemaType(schema: Schema, components: Components, depth = DEFAULT_T
       return 'object'
     }
     return schema.type
-  }
-
-  if ('allOf' in schema) {
-    const fields = getObjectFields(schema, components)
-    return fields ? formatObjectFields(fields, components, depth) : getAllOfType(schema.allOf, components, depth)
   }
 
   return 'unknown'
