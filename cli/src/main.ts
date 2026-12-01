@@ -6,6 +6,7 @@ import {
   DEFAULT_TYPE_DEPTH,
   getEndpointInputParameters,
   getExampleArguments,
+  isStringParameterType,
   matchesStringLiteral,
   type EndpointGroups,
   type CommandNode,
@@ -30,7 +31,7 @@ import {
 } from './commandTree'
 import { formatOutput } from './formatOutput'
 import { companyScopeHint, impersonationFlagMessage } from './impersonation'
-import { readInputFile } from './inputFile'
+import { INPUT_FILE_FLAG, readInputFile } from './inputFile'
 import {
   loadEndpoints,
   loadEndpointsAfterRefresh,
@@ -60,7 +61,7 @@ const NEGATIVE_NUMBER = /^-(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i
  * `--longitude -124.5` as `--longitude` plus the short flags `-1`, `-2` and `-4`, so it is joined into
  * `--longitude=-124.5` first. Short flags and words after `--` are left to minimist unchanged.
  */
-export function parseArgv(argv: string[]): minimist.ParsedArgs {
+export function parseArgv(argv: string[], stringFlags: string[] = []): minimist.ParsedArgs {
   const joined: string[] = []
   for (const [index, arg] of argv.entries()) {
     if (arg === '--') {
@@ -74,7 +75,7 @@ export function parseArgv(argv: string[]): minimist.ParsedArgs {
     }
     joined.push(arg)
   }
-  return minimist(joined)
+  return minimist(joined, { string: stringFlags })
 }
 
 /**
@@ -190,8 +191,8 @@ async function run(argv: string[]): Promise<void> {
     return
   }
 
-  const { params: inputFlags, upload } = readUploadFile(params)
-  const { params: flags, base } = readInputFile(inputFlags)
+  const { params: inputFlags, upload } = readUploadFile(parseEndpointFlags(argv, endpoint))
+  let { params: flags, base } = readInputFile(inputFlags)
   let input: object
   try {
     input = buildEndpointInput(endpoint, flags, base)
@@ -221,6 +222,9 @@ async function run(argv: string[]): Promise<void> {
     }
 
     endpoint = level.node.endpoint
+    flags = parseEndpointFlags(argv, endpoint)
+    delete flags[INPUT_FILE_FLAG]
+    delete flags[UPLOAD_FILE_FLAG]
     try {
       input = buildEndpointInput(endpoint, flags, base)
     } catch (retryError) {
@@ -263,6 +267,13 @@ async function run(argv: string[]): Promise<void> {
   if (upload) console.error(`Uploaded ${upload.path} to ${upload.field}`)
   const hint = await companyScopeHint({ response })
   if (hint !== undefined) console.error(hint)
+}
+
+function parseEndpointFlags(argv: string[], endpoint: NonNullable<CommandNode['endpoint']>): minimist.ParsedArgs {
+  const stringFlags = getEndpointInputParameters(endpoint)
+    .filter(({ type }) => isStringParameterType(type))
+    .map(({ name }) => name)
+  return parseArgv(argv, stringFlags)
 }
 
 async function signInWithSensitiveScopeForEnvironment(): Promise<string> {

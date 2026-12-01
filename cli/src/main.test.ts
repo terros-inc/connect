@@ -12,8 +12,11 @@ import { signInWithSensitiveScope } from './auth/auth0'
 import { clearOpenApiCache } from './cache'
 import { authCommands } from './commands/auth'
 import { loadInternalSchemaWithStatus } from './crud/internal'
+import { readInputFile } from './inputFile'
 import { loadEndpoints, loadEndpointsAfterRefresh, loadPublicEndpoints, loadOfflineEndpoints } from './loadEndpoints'
 import { main, parseArgv, runCli } from './main'
+
+const actualInputFile = await vi.importActual<typeof import('./inputFile')>('./inputFile')
 
 vi.mock('./loadEndpoints', () => ({
   loadEndpoints: vi.fn(),
@@ -25,6 +28,10 @@ vi.mock('./cache', () => ({ clearOpenApiCache: vi.fn(), clearRuntimeCaches: vi.f
 vi.mock('./api/query', () => ({ buildTerrosClient: vi.fn(), setEnvironmentAccessToken: vi.fn() }))
 vi.mock('./auth/auth0', () => ({ signInWithSensitiveScope: vi.fn() }))
 vi.mock('./crud/internal', () => ({ loadInternalSchemaWithStatus: vi.fn() }))
+vi.mock('./inputFile', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./inputFile')>()
+  return { ...actual, readInputFile: vi.fn(actual.readInputFile) }
+})
 // The real connect commands and API client import workspace packages, which CI only builds after the tests run.
 vi.mock('./commands/connect', () => ({
   connectCommands: { publish: { description: 'Publish an integration', run: vi.fn() } },
@@ -67,6 +74,7 @@ let log: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(readInputFile).mockImplementation(actualInputFile.readInputFile)
   vi.mocked(loadOfflineEndpoints).mockImplementation(() => loadEndpoints())
   log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
   call.mockResolvedValue({ ok: true })
@@ -194,6 +202,30 @@ describe('a built-in nothing lands on', () => {
 })
 
 describe('an endpoint command', () => {
+  it('keeps a leading-zero account match source ID exactly as typed', async () => {
+    vi.mocked(loadEndpoints).mockResolvedValue(parseEndpoints(schemaWithParameter('/account/match', 'sourceId')))
+
+    await main(['account', 'match', '--sourceId', '00123'])
+
+    expect(call).toHaveBeenCalledExactlyOnceWith('/account/match', { sourceId: '00123' })
+  })
+
+  it('keeps a leading-zero nested account search query exactly as typed', async () => {
+    const document = JSON.parse(spec('/account/list'))
+    document.paths['/account/list'].post.requestBody.content['application/json'].schema.properties = {
+      searchInput: { type: 'object', properties: { query: { type: 'string' } } },
+      size: { type: 'number' },
+    }
+    vi.mocked(loadEndpoints).mockResolvedValue(parseEndpoints(JSON.stringify(document)))
+
+    await main(['account', 'list', '--searchInput.query', '00123', '--size', '5'])
+
+    expect(call).toHaveBeenCalledExactlyOnceWith('/account/list', {
+      searchInput: { query: '00123' },
+      size: 5,
+    })
+  })
+
   it.each([
     'user@example.test',
     'U.smith@example.com',
@@ -887,6 +919,29 @@ it('refreshes and retries when an endpoint gains a parameter', async () => {
   await main(['garden', 'bed', 'list', '--newFilter', 'active'])
 
   expect(call).toHaveBeenCalledWith('/garden/bed/list', { newFilter: 'active' })
+  expect(clearOpenApiCache).toHaveBeenCalledOnce()
+  expect(process.exitCode).toBeUndefined()
+})
+
+it('reuses stdin input when refreshing for a new parameter', async () => {
+  schema('/garden/bed/list')
+  vi.mocked(loadEndpointsAfterRefresh).mockResolvedValue({
+    endpoints: parseEndpoints(schemaWithParameter('/garden/bed/list', 'newFilter')),
+    schemaStatus: 'available',
+  })
+  vi.mocked(readInputFile).mockImplementationOnce((params) => {
+    const { inputFile, ...flags } = params
+    expect(inputFile).toBe('-')
+    return { params: flags, base: { preserved: 'stdin value' } }
+  })
+
+  await main(['garden', 'bed', 'list', '--inputFile', '-', '--newFilter', 'active'])
+
+  expect(readInputFile).toHaveBeenCalledOnce()
+  expect(call).toHaveBeenCalledWith('/garden/bed/list', {
+    preserved: 'stdin value',
+    newFilter: 'active',
+  })
   expect(clearOpenApiCache).toHaveBeenCalledOnce()
   expect(process.exitCode).toBeUndefined()
 })
