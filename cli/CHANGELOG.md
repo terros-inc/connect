@@ -4,6 +4,14 @@ Release notes for `@terros-inc/cli`. Each version's entry is its release notes.
 
 ## Unreleased
 
+## 3.2.1
+
+### Fixed: string-typed flags preserve their exact values (#222)
+
+API flags declared as strings now preserve numeric-looking values, including leading-zero source IDs such as
+`00123`. Before, the CLI parsed those values as numbers and sent `123`, so exact-match commands could miss existing
+records.
+
 ## 3.2.0
 
 ### New: Connect manifests support boolean, select, and entity picker settings
