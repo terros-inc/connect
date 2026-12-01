@@ -946,7 +946,7 @@ describe('unknown endpoint flags', () => {
       expect(errorOutput()).toContain('Did you mean --eventId?')
       expect(errorOutput()).not.toContain('schema')
       expect(errorOutput()).not.toContain('api refresh')
-      expect(loadEndpointsAfterRefresh).not.toHaveBeenCalled()
+      expect(loadEndpointsAfterRefresh).toHaveBeenCalledOnce()
       expect(call).not.toHaveBeenCalled()
       expect(process.exitCode).toBe(1)
 
@@ -974,6 +974,21 @@ describe('unknown endpoint flags', () => {
     expect(loadEndpointsAfterRefresh).toHaveBeenCalledOnce()
     expect(call).not.toHaveBeenCalled()
     expect(process.exitCode).toBe(1)
+  })
+
+  it('accepts a newly added parameter even when it resembles a cached flag', async () => {
+    vi.mocked(loadEndpoints).mockResolvedValue(parseEndpoints(schemaWithParameter('/event/get', 'eventId')))
+    vi.mocked(loadEndpointsAfterRefresh).mockResolvedValue({
+      endpoints: parseEndpoints(schemaWithParameter('/event/get', 'eventIds')),
+      schemaStatus: 'available',
+    })
+
+    await main(['event', 'get', '--eventIds', 'Event.example'])
+
+    expect(loadEndpointsAfterRefresh).toHaveBeenCalledOnce()
+    expect(call).toHaveBeenCalledExactlyOnceWith('/event/get', { eventIds: 'Event.example' })
+    expect(stderr).not.toHaveBeenCalled()
+    expect(process.exitCode).toBeUndefined()
   })
 
   it('suggests a flag added by refresh without blaming the refreshed schema', async () => {

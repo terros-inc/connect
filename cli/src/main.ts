@@ -205,12 +205,6 @@ async function run(argv: string[]): Promise<void> {
       process.exitCode = 1
       return
     }
-    const hints = parameterFlagHints(error, endpoint)
-    if (hints.length === error.parameters.length) {
-      reportError(`${error.message}. ${hints.join(' ')}`)
-      process.exitCode = 1
-      return
-    }
     if (refreshStatus !== undefined) {
       reportError(unknownParameterMessage(error, endpoint, refreshStatus))
       process.exitCode = 1
