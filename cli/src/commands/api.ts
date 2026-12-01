@@ -4,7 +4,7 @@ import { buildTerrosClient } from '../api/query'
 import { runApiHistoryQuery } from '../apiHistory'
 import { clearOpenApiCache } from '../cache'
 import { formatOutput } from '../formatOutput'
-import { loadEndpoints, loadEndpointsAfterRefresh } from '../loadEndpoints'
+import { loadEndpointsAfterRefresh, loadOfflineEndpoints } from '../loadEndpoints'
 import { reportError } from '../reportError'
 import { apiCallParameters, parseApiCallParams } from './apiCallParams'
 import { apiLogParameters, parseApiLogParams } from './apiLogParams'
@@ -18,7 +18,7 @@ export const apiCommands = {
     parameters: apiCallParameters,
     async run({ params, args }: CommandContext): Promise<void> {
       const { path, body } = parseApiCallParams(params, args)
-      const endpoints = await loadEndpoints().catch(() => undefined)
+      const endpoints = await loadOfflineEndpoints().catch(() => undefined)
       const schemaPath = path.startsWith('/') ? path : `/${path}`
       if (
         endpoints !== undefined &&

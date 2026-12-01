@@ -206,6 +206,7 @@ describe('api call', () => {
 
   beforeEach(() => {
     schema('/account/get')
+    vi.mocked(loadOfflineEndpoints).mockResolvedValue(parseEndpoints(spec('/account/get')))
     stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   })
 
@@ -223,6 +224,8 @@ describe('api call', () => {
     ])
     expect(process.exitCode).toBe(1)
     expect(log).not.toHaveBeenCalled()
+    expect(loadOfflineEndpoints).toHaveBeenCalledOnce()
+    expect(loadEndpoints).toHaveBeenCalledOnce()
   })
 
   it('still calls an unpublished endpoint and keeps its JSON response on stdout', async () => {
@@ -251,6 +254,7 @@ describe('api call', () => {
 
   it('still calls an endpoint when the schema cannot be loaded', async () => {
     vi.mocked(loadEndpoints).mockRejectedValue(new Error('ENOENT: terros.yml'))
+    vi.mocked(loadOfflineEndpoints).mockRejectedValue(new Error('ENOENT: terros.yml'))
 
     await main(['api', 'call', '/not-a-real-endpoint'])
 
