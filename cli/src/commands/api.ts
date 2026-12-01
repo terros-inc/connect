@@ -4,7 +4,7 @@ import { buildTerrosClient } from '../api/query'
 import { runApiHistoryQuery } from '../apiHistory'
 import { clearOpenApiCache } from '../cache'
 import { formatOutput } from '../formatOutput'
-import { loadEndpointsAfterRefresh } from '../loadEndpoints'
+import { loadEndpoints, loadEndpointsAfterRefresh } from '../loadEndpoints'
 import { reportError } from '../reportError'
 import { apiCallParameters, parseApiCallParams } from './apiCallParams'
 import { apiLogParameters, parseApiLogParams } from './apiLogParams'
@@ -18,6 +18,14 @@ export const apiCommands = {
     parameters: apiCallParameters,
     async run({ params, args }: CommandContext): Promise<void> {
       const { path, body } = parseApiCallParams(params, args)
+      const endpoints = await loadEndpoints().catch(() => undefined)
+      const schemaPath = path.startsWith('/') ? path : `/${path}`
+      if (
+        endpoints !== undefined &&
+        !Object.values(endpoints).some((group) => Object.values(group).some((endpoint) => endpoint.path === schemaPath))
+      ) {
+        reportError(`Warning: No endpoint ${schemaPath} in the API schema; run \`terros help\`. Calling it anyway.`)
+      }
       const response = await buildTerrosClient().call(path, body)
       console.log(formatOutput(withoutUploadUrls(response)))
     },
