@@ -167,6 +167,116 @@ describe('getEndpointParameters', () => {
     ])
   })
 
+  it.each(['oneOf', 'anyOf'] as const)(
+    'renders allOf array items with %s object variants as a merged shape',
+    (keyword) => {
+      const schema: Schema = {
+        type: 'object',
+        properties: {
+          criteria: {
+            type: 'array',
+            items: {
+              allOf: [
+                {
+                  type: 'object',
+                  properties: { field: { type: 'string' } },
+                  required: ['field'],
+                },
+                {
+                  [keyword]: [
+                    {
+                      type: 'object',
+                      properties: { value: { type: 'number' } },
+                      required: ['value'],
+                    },
+                    {
+                      type: 'object',
+                      properties: { minimum: { type: 'number' }, maximum: { type: 'number' } },
+                      required: ['minimum', 'maximum'],
+                    },
+                  ],
+                } as Schema,
+              ],
+            },
+          },
+        },
+      }
+
+      expect(getEndpointParameters(schema, { schemas: {} })).toEqual([
+        {
+          name: 'criteria',
+          type: '{ field: string, value?: number, minimum?: number, maximum?: number }[]',
+          required: false,
+        },
+      ])
+    }
+  )
+
+  it('merges own fields with allOf fields on typed objects', () => {
+    const schema: Schema = {
+      type: 'object',
+      properties: {
+        criteria: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { field: { type: 'string' } },
+            required: ['field'],
+            allOf: [
+              {
+                type: 'object',
+                properties: { value: { type: 'number' } },
+                required: ['value'],
+              },
+            ],
+          },
+        },
+      },
+    }
+
+    expect(getEndpointParameters(schema, { schemas: {} })).toEqual([
+      {
+        name: 'criteria',
+        type: '{ field: string, value: number }[]',
+        required: false,
+      },
+    ])
+  })
+
+  it('stops expanding nested allOf objects at the requested depth', () => {
+    const schema: Schema = {
+      type: 'object',
+      properties: {
+        criteria: {
+          type: 'array',
+          items: {
+            allOf: [
+              {
+                type: 'object',
+                properties: {
+                  qualifier: {
+                    allOf: [
+                      { type: 'object', properties: { minimum: { type: 'number' } } },
+                      { type: 'object', properties: { maximum: { type: 'number' } } },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    }
+
+    expect(getEndpointParameters(schema, { schemas: {} })).toEqual([
+      {
+        name: 'criteria',
+        type: '{ qualifier?: object }[]',
+        required: false,
+      },
+    ])
+  })
+
   // A list of types reached help as an array, and `connect app update help` threw instead of printing.
   it('formats an OpenAPI 3.1 list of types as a union', () => {
     const schema: Schema = {
