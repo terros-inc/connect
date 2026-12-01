@@ -124,10 +124,6 @@ export async function sendAccount(
 
 type SyncFields = {
   contact: {
-    firstName: string
-    lastName: string
-    companyName: string
-    mailingAddress?: Record<string, unknown>
     phone?: string
     email?: string
   }
@@ -153,21 +149,11 @@ function toSyncFields(
   recordType: 'contact' | 'job'
 ): SyncFields {
   const contact = toAccuLynxContact(account, '<contact-type-id>') as {
-    firstName?: string
-    lastName?: string
-    companyName?: string
-    mailingAddress?: Record<string, unknown>
     phoneNumbers?: { number?: string }[]
     emailAddresses?: { address?: string }[]
   }
   const fields: SyncFields = {
     contact: {
-      firstName: String(contact.firstName ?? ''),
-      lastName: String(contact.lastName ?? ''),
-      companyName: String(contact.companyName ?? ''),
-      ...(contact.mailingAddress
-        ? { mailingAddress: { ...contact.mailingAddress, street2: account.address?.line2 ?? '' } }
-        : {}),
       ...(contact.phoneNumbers?.[0]?.number ? { phone: contact.phoneNumbers[0].number } : {}),
       ...(contact.emailAddresses?.[0]?.address ? { email: contact.emailAddresses[0].address } : {}),
     },
@@ -263,29 +249,7 @@ async function updateLinkedAccount(
       : (job!.contacts?.find((item) => item.isPrimary) ?? job!.contacts?.[0])?.contact?.id
   if (!contactId) throw Error(`Linked AccuLynx job ${linkedId} has no contact`)
 
-  const currentContact = await accuLynx.getContact(contactId)
-  if (!currentContact) throw Error(`Linked AccuLynx contact ${contactId} could not be read`)
-  const contactPayload = {
-    firstName: desired.contact.firstName,
-    lastName: desired.contact.lastName,
-    companyName: desired.contact.companyName,
-    crossReference: currentContact.crossReference,
-    contactTypeIds: currentContact.contactTypeIds,
-    ...(desired.contact.mailingAddress ? { mailingAddress: desired.contact.mailingAddress } : {}),
-  }
-  let contactFieldsSynced = true
-  if (!sameContact(currentContact, contactPayload)) {
-    try {
-      await writeOrLog(testMode, `contact ${contactId}`, contactPayload, () =>
-        accuLynx.updateContact(contactId, contactPayload)
-      )
-    } catch (error) {
-      contactFieldsSynced = false
-      console.error(
-        `Could not update basic fields on AccuLynx contact ${contactId}; continuing with independent updates: ${error instanceof Error ? error.message : String(error)}`
-      )
-    }
-  }
+  if (!(await accuLynx.getContact(contactId))) throw Error(`Linked AccuLynx contact ${contactId} could not be read`)
 
   const [emails, phones] = await Promise.all([
     accuLynx.getContactEmailAddresses(contactId),
@@ -334,7 +298,6 @@ async function updateLinkedAccount(
     if (!testMode) {
       alreadySent.add(note.noteId)
       const checkpoint = toSyncState(currentAccount, config, recordType, [...alreadySent])
-      if (!contactFieldsSynced) checkpoint.fingerprint = previous?.fingerprint ?? ''
       await saveSyncState(account.id, stateFieldId, checkpoint, storedValue, terros)
     }
   }
@@ -344,7 +307,6 @@ async function updateLinkedAccount(
     return
   }
   if (newNotes.length > 0) return
-  if (!contactFieldsSynced) next.fingerprint = previous?.fingerprint ?? ''
   await saveSyncState(account.id, stateFieldId, next, storedValue, terros)
 }
 
@@ -369,15 +331,6 @@ async function writeOrLog(testMode: boolean, target: string, body: unknown, writ
     return
   }
   await write()
-}
-
-function sameContact(current: Record<string, unknown>, desired: Record<string, unknown>): boolean {
-  return (
-    String(current.firstName ?? '') === desired.firstName &&
-    String(current.lastName ?? '') === desired.lastName &&
-    String(current.companyName ?? '') === desired.companyName &&
-    (!desired.mailingAddress || sameAddress(current.mailingAddress, desired.mailingAddress as Record<string, unknown>))
-  )
 }
 
 function sameAddress(current: unknown, desired: Record<string, unknown>): boolean {

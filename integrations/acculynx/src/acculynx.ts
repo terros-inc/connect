@@ -129,10 +129,6 @@ export class AccuLynxClient {
     return this.request('POST', '/contacts', contact) as Promise<AccuLynxCreated>
   }
 
-  async updateContact(contactId: string, contact: Record<string, unknown>): Promise<void> {
-    await this.request('PUT', `/contacts/${encodeURIComponent(contactId)}`, contact)
-  }
-
   async getContactEmailAddresses(contactId: string): Promise<AccuLynxEmailAddress[]> {
     const result = (await this.request('GET', `/contacts/${encodeURIComponent(contactId)}/email-addresses`)) as {
       items?: AccuLynxEmailAddress[]
