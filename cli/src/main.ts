@@ -31,7 +31,7 @@ import {
 } from './commandTree'
 import { formatOutput } from './formatOutput'
 import { companyScopeHint, impersonationFlagMessage } from './impersonation'
-import { readInputFile } from './inputFile'
+import { INPUT_FILE_FLAG, readInputFile } from './inputFile'
 import {
   loadEndpoints,
   loadEndpointsAfterRefresh,
@@ -191,7 +191,8 @@ async function run(argv: string[]): Promise<void> {
     return
   }
 
-  let { flags, base, upload } = parseEndpointFlags(argv, endpoint)
+  const { params: inputFlags, upload } = readUploadFile(parseEndpointFlags(argv, endpoint))
+  let { params: flags, base } = readInputFile(inputFlags)
   let input: object
   try {
     input = buildEndpointInput(endpoint, flags, base)
@@ -221,7 +222,9 @@ async function run(argv: string[]): Promise<void> {
     }
 
     endpoint = level.node.endpoint
-    ;({ flags, base, upload } = parseEndpointFlags(argv, endpoint))
+    flags = parseEndpointFlags(argv, endpoint)
+    delete flags[INPUT_FILE_FLAG]
+    delete flags[UPLOAD_FILE_FLAG]
     try {
       input = buildEndpointInput(endpoint, flags, base)
     } catch (retryError) {
@@ -266,16 +269,11 @@ async function run(argv: string[]): Promise<void> {
   if (hint !== undefined) console.error(hint)
 }
 
-function parseEndpointFlags(
-  argv: string[],
-  endpoint: NonNullable<CommandNode['endpoint']>
-): { flags: minimist.ParsedArgs; base: Record<string, unknown>; upload: ReturnType<typeof readUploadFile>['upload'] } {
+function parseEndpointFlags(argv: string[], endpoint: NonNullable<CommandNode['endpoint']>): minimist.ParsedArgs {
   const stringFlags = getEndpointInputParameters(endpoint)
     .filter(({ type }) => isStringParameterType(type))
     .map(({ name }) => name)
-  const { params: inputFlags, upload } = readUploadFile(parseArgv(argv, stringFlags))
-  const { params: flags, base } = readInputFile(inputFlags)
-  return { flags, base, upload }
+  return parseArgv(argv, stringFlags)
 }
 
 async function signInWithSensitiveScopeForEnvironment(): Promise<string> {

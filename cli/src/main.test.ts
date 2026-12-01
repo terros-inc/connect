@@ -12,8 +12,11 @@ import { signInWithSensitiveScope } from './auth/auth0'
 import { clearOpenApiCache } from './cache'
 import { authCommands } from './commands/auth'
 import { loadInternalSchemaWithStatus } from './crud/internal'
+import { readInputFile } from './inputFile'
 import { loadEndpoints, loadEndpointsAfterRefresh, loadPublicEndpoints, loadOfflineEndpoints } from './loadEndpoints'
 import { main, parseArgv, runCli } from './main'
+
+const actualInputFile = await vi.importActual<typeof import('./inputFile')>('./inputFile')
 
 vi.mock('./loadEndpoints', () => ({
   loadEndpoints: vi.fn(),
@@ -25,6 +28,10 @@ vi.mock('./cache', () => ({ clearOpenApiCache: vi.fn(), clearRuntimeCaches: vi.f
 vi.mock('./api/query', () => ({ buildTerrosClient: vi.fn(), setEnvironmentAccessToken: vi.fn() }))
 vi.mock('./auth/auth0', () => ({ signInWithSensitiveScope: vi.fn() }))
 vi.mock('./crud/internal', () => ({ loadInternalSchemaWithStatus: vi.fn() }))
+vi.mock('./inputFile', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./inputFile')>()
+  return { ...actual, readInputFile: vi.fn(actual.readInputFile) }
+})
 // The real connect commands and API client import workspace packages, which CI only builds after the tests run.
 vi.mock('./commands/connect', () => ({
   connectCommands: { publish: { description: 'Publish an integration', run: vi.fn() } },
@@ -67,6 +74,7 @@ let log: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(readInputFile).mockImplementation(actualInputFile.readInputFile)
   vi.mocked(loadOfflineEndpoints).mockImplementation(() => loadEndpoints())
   log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
   call.mockResolvedValue({ ok: true })
@@ -911,6 +919,29 @@ it('refreshes and retries when an endpoint gains a parameter', async () => {
   await main(['garden', 'bed', 'list', '--newFilter', 'active'])
 
   expect(call).toHaveBeenCalledWith('/garden/bed/list', { newFilter: 'active' })
+  expect(clearOpenApiCache).toHaveBeenCalledOnce()
+  expect(process.exitCode).toBeUndefined()
+})
+
+it('reuses stdin input when refreshing for a new parameter', async () => {
+  schema('/garden/bed/list')
+  vi.mocked(loadEndpointsAfterRefresh).mockResolvedValue({
+    endpoints: parseEndpoints(schemaWithParameter('/garden/bed/list', 'newFilter')),
+    schemaStatus: 'available',
+  })
+  vi.mocked(readInputFile).mockImplementationOnce((params) => {
+    const { inputFile, ...flags } = params
+    expect(inputFile).toBe('-')
+    return { params: flags, base: { preserved: 'stdin value' } }
+  })
+
+  await main(['garden', 'bed', 'list', '--inputFile', '-', '--newFilter', 'active'])
+
+  expect(readInputFile).toHaveBeenCalledOnce()
+  expect(call).toHaveBeenCalledWith('/garden/bed/list', {
+    preserved: 'stdin value',
+    newFilter: 'active',
+  })
   expect(clearOpenApiCache).toHaveBeenCalledOnce()
   expect(process.exitCode).toBeUndefined()
 })
