@@ -9,6 +9,7 @@ import {
   CompanyClient,
   ConnectClient,
   PlanClient,
+  RoleClient,
   TeamClient,
 } from './clients'
 
@@ -20,6 +21,7 @@ export class TerrosClient {
   readonly company: CompanyClient
   readonly connect: ConnectClient
   readonly plan: PlanClient
+  readonly role: RoleClient
   readonly team: TeamClient
   readonly user: UserClient
 
@@ -37,6 +39,7 @@ export class TerrosClient {
     this.company = new CompanyClient(api)
     this.connect = new ConnectClient(api)
     this.plan = new PlanClient(api)
+    this.role = new RoleClient(api)
     this.team = new TeamClient(api)
     this.user = new UserClient(api)
   }
