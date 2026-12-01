@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, vi } from 'vitest'
 import type { TerrosClient } from '@terros-inc/sdk'
+import { afterEach, beforeEach, vi } from 'vitest'
 import { syncAppointment, type CalendarEventWebhook } from './outgoing.ts'
 
 const config = { calendarId: '42' }

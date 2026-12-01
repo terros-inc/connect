@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, vi } from 'vitest'
 import type { CalendarEventData, TerrosClient } from '@terros-inc/sdk'
+import { afterEach, beforeEach, vi } from 'vitest'
 import { applyWebhook, type ApptotoWebhook } from './incoming.ts'
 
 const secrets = { username: 'api-user', apiKey: 'example-secret' }
