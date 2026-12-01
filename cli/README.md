@@ -187,6 +187,10 @@ terros <command> help
 terros <command> <subcommand> help
 ```
 
+Top-level API command groups show their OpenAPI tag description beside the name
+in `terros help` and above the subcommands in `terros <command> help`, when the
+schema supplies one. Groups without a tag description still list only their name.
+
 Show parameters for a command (and any subcommands nested below it), with an
 example command when the API documents one:
 
