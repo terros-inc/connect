@@ -908,9 +908,32 @@ describe('sendAccount', () => {
     expect(terros.updates).toEqual([])
   })
 
-  // Prevents duplicate contacts while applying every supported contact change, and avoids add-only phone/email
-  // duplicates by reading those collections first.
-  test('updates an existing contact and saves a snapshot that makes the next event a no-op', async () => {
+  // Prevents the nonexistent basic-contact update from being retried whenever an account's identity or mailing
+  // address changes.
+  test('name, company, and mailing-address changes make no AccuLynx request', async () => {
+    const changed = account({
+      externalLeadId: 'contact-1',
+      resident: { ...account().resident, firstName: 'Taylor', businessName: 'Acme Roofing' },
+      address: { ...account().address!, line1: '2 Main St' },
+      customFieldMap: { 'CF.syncstate': savedState() },
+    })
+    const fake = fakeAccuLynx({})
+    const terros = fakeLinkedTerros(savedState(), changed)
+
+    await sendAccount(
+      changed,
+      { recordType: 'contact', syncUpdates: 'true', syncStateFieldId: 'CF.syncstate' },
+      fake.client,
+      terros.terros
+    )
+
+    expect(fake.calls).toEqual([])
+    expect(terros.updates).toEqual([])
+  })
+
+  // Prevents duplicate add-only phone/email values while ensuring basic-field edits do not revive the unsupported
+  // contact PUT and the saved snapshot makes a repeat event a no-op.
+  test('syncs changed email and phone without a basic-contact write, then makes a repeat event a no-op', async () => {
     const changed = account({
       externalLeadId: 'contact-1',
       resident: {
@@ -925,17 +948,10 @@ describe('sendAccount', () => {
     })
     const fake = fakeAccuLynx({
       'GET /contacts/contact-1': {
-        body: {
-          id: 'contact-1',
-          firstName: 'Pat',
-          lastName: 'Example',
-          companyName: '',
-          mailingAddress: { street1: '1 Main St', city: 'Springfield', zipCode: '62701' },
-        },
+        body: { id: 'contact-1' },
       },
       'GET /contacts/contact-1/email-addresses': { body: { items: [{ address: 'pat@example.test' }] } },
       'GET /contacts/contact-1/phone-numbers': { body: { items: [{ number: '3125550100' }] } },
-      'PUT /contacts/contact-1': { status: 204 },
       'POST /contacts/contact-1/email-addresses': { status: 201 },
       'POST /contacts/contact-1/phone-numbers': { status: 201 },
     })
@@ -950,17 +966,12 @@ describe('sendAccount', () => {
 
     expect(fake.calls.map((call) => `${call.method} ${call.path}`)).toEqual([
       'GET /contacts/contact-1',
-      'PUT /contacts/contact-1',
       'GET /contacts/contact-1/email-addresses',
       'GET /contacts/contact-1/phone-numbers',
       'POST /contacts/contact-1/email-addresses',
       'POST /contacts/contact-1/phone-numbers',
     ])
-    expect(fake.calls.find((call) => call.method === 'PUT')?.body).toMatchObject({
-      firstName: 'Taylor',
-      companyName: 'Acme Roofing',
-      mailingAddress: { street1: '2 Main St' },
-    })
+    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false)
     const state = (terros.updates[0] as { account: { customFieldsPatch: Record<string, string> } }).account
       .customFieldsPatch['CF.syncstate']
 
@@ -974,7 +985,7 @@ describe('sendAccount', () => {
     expect(second.calls).toEqual([])
   })
 
-  // Prevents a retried older delivery from reverting contact fields or advancing the fingerprint to stale values.
+  // Prevents a retried older delivery from adding a stale email or advancing the fingerprint to stale values.
   test('builds linked updates from the re-read account instead of the delivery snapshot', async () => {
     const prior = savedState()
     const staleDelivery = account({
@@ -983,23 +994,14 @@ describe('sendAccount', () => {
     })
     const current = account({
       externalLeadId: 'contact-1',
-      resident: { ...account().resident, firstName: 'Taylor' },
-      address: { ...account().address!, line1: '2 Main St' },
+      resident: { ...account().resident, email: 'user@example.test' },
       customFieldMap: { 'CF.syncstate': prior },
     })
     const fake = fakeAccuLynx({
-      'GET /contacts/contact-1': {
-        body: {
-          id: 'contact-1',
-          firstName: 'Pat',
-          lastName: 'Example',
-          companyName: '',
-          mailingAddress: { street1: '1 Main St', city: 'Springfield', zipCode: '62701' },
-        },
-      },
-      'PUT /contacts/contact-1': { status: 204 },
+      'GET /contacts/contact-1': { body: { id: 'contact-1' } },
       'GET /contacts/contact-1/email-addresses': { body: { items: [{ address: 'pat@example.test' }] } },
       'GET /contacts/contact-1/phone-numbers': { body: { items: [{ number: '3125550100' }] } },
+      'POST /contacts/contact-1/email-addresses': { status: 201 },
     })
     const terros = fakeLinkedTerros(prior, current)
 
@@ -1010,125 +1012,15 @@ describe('sendAccount', () => {
       terros.terros
     )
 
-    expect(fake.calls.find((call) => call.method === 'PUT')?.body).toMatchObject({
-      firstName: 'Taylor',
-      mailingAddress: { street1: '2 Main St' },
-    })
+    expect(
+      fake.calls.find((call) => call.method === 'POST' && call.path === '/contacts/contact-1/email-addresses')?.body
+    ).toMatchObject({ address: 'user@example.test' })
     const state = JSON.parse(
       (terros.updates[0] as { account: { customFieldsPatch: Record<string, string> } }).account.customFieldsPatch[
         'CF.syncstate'
       ]!
     ) as { fingerprint: string }
     expect(state.fingerprint).toBe(toSyncState(current, { recordType: 'contact' }, 'contact').fingerprint)
-  })
-
-  // Prevents state/country returned by AccuLynx from making a partial mailing-address update look necessary.
-  test('compares only mailing-address fields present in the contact update payload', async () => {
-    const prior = savedState()
-    const changed = account({
-      externalLeadId: 'contact-1',
-      resident: { ...account().resident, email: 'user@example.test' },
-      customFieldMap: { 'CF.syncstate': prior },
-    })
-    const fake = fakeAccuLynx({
-      'GET /contacts/contact-1': {
-        body: {
-          id: 'contact-1',
-          firstName: 'Pat',
-          lastName: 'Example',
-          companyName: '',
-          crossReference: 'Account.example',
-          contactTypeIds: ['type-example'],
-          mailingAddress: {
-            street1: '1 Main St',
-            city: 'Springfield',
-            state: { abbreviation: 'IL' },
-            country: { abbreviation: 'US' },
-            zipCode: '62701',
-          },
-        },
-      },
-      'GET /contacts/contact-1/email-addresses': { body: { items: [{ address: 'pat@example.test' }] } },
-      'GET /contacts/contact-1/phone-numbers': { body: { items: [{ number: '3125550100' }] } },
-      'POST /contacts/contact-1/email-addresses': { status: 201 },
-    })
-
-    await sendAccount(
-      changed,
-      { recordType: 'contact', syncUpdates: 'true', syncStateFieldId: 'CF.syncstate' },
-      fake.client,
-      fakeLinkedTerros(prior, changed).terros
-    )
-
-    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false)
-  })
-
-  // Prevents an unavailable inferred contact-update endpoint from blocking documented phone, email, and note writes,
-  // while retaining the old fingerprint so the basic fields are retried.
-  test('continues independent writes when a basic contact update fails and retries its fingerprint', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const prior = savedState()
-    const note = { noteId: 'Note.example-new' as const, text: 'New note', timestamp: 2, userId: 'U.example' as const }
-    const changed = account({
-      externalLeadId: 'contact-1',
-      resident: { ...account().resident, firstName: 'Taylor', email: 'user@example.test' },
-      notes: [note],
-      customFieldMap: { 'CF.syncstate': prior },
-    })
-    const replies = {
-      'GET /contacts/contact-1': {
-        body: {
-          id: 'contact-1',
-          firstName: 'Pat',
-          lastName: 'Example',
-          companyName: '',
-          crossReference: 'Account.example',
-          contactTypeIds: ['type-example'],
-          mailingAddress: { street1: '1 Main St', city: 'Springfield', zipCode: '62701' },
-        },
-      },
-      'PUT /contacts/contact-1': { status: 404, body: { message: 'Entity not found' } },
-      'GET /contacts/contact-1/email-addresses': { body: { items: [] } },
-      'GET /contacts/contact-1/phone-numbers': { body: { items: [{ number: '3125550100' }] } },
-      'POST /contacts/contact-1/email-addresses': { status: 201 },
-      'POST /contacts/contact-1/notes': { status: 201 },
-    }
-    const terros = fakeLinkedTerros(prior, changed)
-    const first = fakeAccuLynx(replies)
-
-    await sendAccount(
-      changed,
-      { recordType: 'contact', syncUpdates: 'true', syncStateFieldId: 'CF.syncstate' },
-      first.client,
-      terros.terros
-    )
-
-    expect(first.calls.map((call) => `${call.method} ${call.path}`)).toContain('POST /contacts/contact-1/notes')
-    expect(first.calls.find((call) => call.method === 'PUT')?.body).toMatchObject({
-      crossReference: 'Account.example',
-      contactTypeIds: ['type-example'],
-    })
-    const checkpoint = JSON.parse(
-      (terros.updates[0] as { account: { customFieldsPatch: Record<string, string> } }).account.customFieldsPatch[
-        'CF.syncstate'
-      ]!
-    ) as { fingerprint: string; sentNoteIds: string[] }
-    expect(checkpoint).toMatchObject({
-      fingerprint: JSON.parse(prior).fingerprint,
-      sentNoteIds: ['Note.example-new'],
-    })
-
-    const retry = fakeAccuLynx({ ...replies, 'GET /contacts/contact-1/email-addresses': { body: { items: [] } } })
-    await sendAccount(
-      changed,
-      { recordType: 'contact', syncUpdates: 'true', syncStateFieldId: 'CF.syncstate' },
-      retry.client,
-      terros.terros
-    )
-    expect(retry.calls.map((call) => `${call.method} ${call.path}`)).toContain('PUT /contacts/contact-1')
-    expect(retry.calls.map((call) => `${call.method} ${call.path}`)).not.toContain('POST /contacts/contact-1/notes')
-    expect(terros.updates).toHaveLength(1)
-    error.mockRestore()
   })
 
   // Prevents triggerStages from stranding linked jobs after they advance, while retaining the location filter.
@@ -1165,7 +1057,6 @@ describe('sendAccount', () => {
           mailingAddress: { street1: '1 Main St', city: 'Springfield', zipCode: '62701' },
         },
       },
-      'PUT /contacts/contact-1': { status: 204 },
       'PUT /jobs/job-1/address': { status: 204 },
       'PUT /jobs/job-1/lead-source': { status: 204 },
     }
@@ -1364,7 +1255,7 @@ describe('sendAccount', () => {
     })
     const current = account({
       externalLeadId: 'contact-1',
-      resident: { ...account().resident, firstName: 'Taylor' },
+      resident: { ...account().resident, email: 'user@example.test' },
       customFieldMap: { 'CF.syncstate': savedState() },
     })
     const terros = fakeLinkedTerros(savedState(), current)
