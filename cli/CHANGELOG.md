@@ -4,6 +4,11 @@ Release notes for `@terros-inc/cli`. Each version's entry is its release notes.
 
 ## Unreleased
 
+### Fixed: generated help shows fields for merged object arrays
+
+Generated API command help now shows the shared and variant fields for array items defined as an object combined with
+an object union. Before, fields such as game criteria were shown only as `unknown[]`.
+
 ## 3.2.1
 
 ### Fixed: string-typed flags preserve their exact values (#222)

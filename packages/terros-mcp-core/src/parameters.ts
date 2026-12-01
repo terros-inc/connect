@@ -84,7 +84,10 @@ function getSchemaType(schema: Schema, components: Components, depth = DEFAULT_T
     return schema.type
   }
 
-  if ('allOf' in schema) return getAllOfType(schema.allOf, components, depth)
+  if ('allOf' in schema) {
+    const fields = getObjectFields(schema, components)
+    return fields ? formatObjectFields(fields, components, depth) : getAllOfType(schema.allOf, components, depth)
+  }
 
   return 'unknown'
 }
@@ -130,9 +133,12 @@ function getVariantTypes(variants: Schema[], components: Components, depth: numb
 }
 
 function formatObjectShape(schema: ObjectSchema, components: Components, depth: number): string {
-  if (!schema.properties) return '{}'
-  const properties = Object.entries(schema.properties).map(([name, property]) => {
-    const suffix = schema.required?.includes(name) ? '' : '?'
+  return formatObjectFields({ properties: schema.properties ?? {}, required: schema.required ?? [] }, components, depth)
+}
+
+function formatObjectFields(fields: ObjectFields, components: Components, depth: number): string {
+  const properties = Object.entries(fields.properties).map(([name, property]) => {
+    const suffix = fields.required.includes(name) ? '' : '?'
     return `${name}${suffix}: ${getSchemaType(property, components, depth - 1)}`
   })
 

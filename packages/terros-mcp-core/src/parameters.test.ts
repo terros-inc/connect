@@ -167,6 +167,51 @@ describe('getEndpointParameters', () => {
     ])
   })
 
+  it.each(['oneOf', 'anyOf'] as const)(
+    'renders allOf array items with %s object variants as a merged shape',
+    (keyword) => {
+      const schema: Schema = {
+        type: 'object',
+        properties: {
+          criteria: {
+            type: 'array',
+            items: {
+              allOf: [
+                {
+                  type: 'object',
+                  properties: { field: { type: 'string' } },
+                  required: ['field'],
+                },
+                {
+                  [keyword]: [
+                    {
+                      type: 'object',
+                      properties: { value: { type: 'number' } },
+                      required: ['value'],
+                    },
+                    {
+                      type: 'object',
+                      properties: { minimum: { type: 'number' }, maximum: { type: 'number' } },
+                      required: ['minimum', 'maximum'],
+                    },
+                  ],
+                } as Schema,
+              ],
+            },
+          },
+        },
+      }
+
+      expect(getEndpointParameters(schema, { schemas: {} })).toEqual([
+        {
+          name: 'criteria',
+          type: '{ field: string, value?: number, minimum?: number, maximum?: number }[]',
+          required: false,
+        },
+      ])
+    }
+  )
+
   // A list of types reached help as an array, and `connect app update help` threw instead of printing.
   it('formats an OpenAPI 3.1 list of types as a union', () => {
     const schema: Schema = {
