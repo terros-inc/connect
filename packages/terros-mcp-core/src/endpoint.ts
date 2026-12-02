@@ -10,6 +10,7 @@ export type EndpointParameter = {
 
 export type Endpoint = {
   path: string
+  groupDescription?: string
   description?: string
   /** A request body from the document's examples, used to show a sample command. */
   example?: unknown

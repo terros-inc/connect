@@ -7,6 +7,7 @@ import { getCommandWords, HELP_WORD } from './util.ts'
 export function parseEndpoints(file: string): EndpointGroups {
   const data = parse(file) as OpenAPISchema
 
+  const tagDescriptions = new Map(data.tags?.map((tag) => [tag.name, tag.description]))
   const entries = Object.entries(data.paths)
 
   const endpoints: EndpointGroups = Object.create(null)
@@ -35,6 +36,7 @@ export function parseEndpoints(file: string): EndpointGroups {
 
     groupEndpoints[rest.join(' ')] = {
       path,
+      groupDescription: config.post.tags?.map((tag) => tagDescriptions.get(tag)).find(Boolean),
       description: config.post.description ?? config.post.summary,
       example: example ?? Object.values(examples ?? {}).find((named) => named.value !== undefined)?.value,
       properties: schema,

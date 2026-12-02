@@ -442,6 +442,38 @@ describe('--help and -h', () => {
     return log.mock.calls
   }
 
+  it.each(['help', '--help'])(
+    'shows schema tag descriptions so appointment lookups find calendar events instead of team meetings (%s)',
+    async (help) => {
+      const calendar =
+        'Calendar events (appointments) for users, and the external calendars (Google or Microsoft) their events sync to.'
+      const meeting =
+        'Create and manage team meetings, occurrences, check-ins, attendance history, and reminders; use `calendar event` for customer appointments (consultations, sits, comebacks).'
+      const document = JSON.parse(spec('/calendar/event/list', '/meeting/list', '/garden/bed/list'))
+      document.tags = [
+        { name: 'Calendar', description: calendar },
+        { name: 'Meeting', description: meeting },
+        { name: 'Garden' },
+        { name: 'Unused', description: 'No command paths use this tag.' },
+      ]
+      document.paths['/calendar/event/list'].post.tags = ['Calendar']
+      document.paths['/meeting/list'].post.tags = ['Meeting']
+      document.paths['/garden/bed/list'].post.tags = ['Garden']
+      vi.mocked(loadEndpoints).mockResolvedValue(parseEndpoints(JSON.stringify(document)))
+
+      const output = (await printed([help]))[0]?.[0]
+      expect(output).toContain(`  calendar  ${calendar}\n`)
+      expect(output).toContain(`  meeting  ${meeting}\n`)
+      expect(output).toContain('  garden\n')
+      expect(output).not.toContain('Unused')
+      expect((await printed(['meeting', 'help']))[0]?.[0]).toContain(
+        `usage: terros meeting <subcommand> [parameters]\n\n${meeting}\n\nSubcommands:\n  list`
+      )
+      expect((await printed(['calendar', 'event', 'help']))[0]?.[0]).not.toContain(calendar)
+      expect(call).not.toHaveBeenCalled()
+    }
+  )
+
   it.each([['--help'], ['-h']])('print the same help as `help` on a nested subcommand: %s', async (flag) => {
     schema('/garden/bed/list')
     const help = await printed(['garden', 'bed', 'list', 'help'])

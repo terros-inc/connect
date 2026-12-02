@@ -319,9 +319,15 @@ async function loadCommandLevelWithRefresh(
 }
 
 function formatLevelHelp(level: CommandLevel): string {
-  if (level.words.length === 0) return formatCommandsHelp(level.subcommands)
+  if (level.words.length === 0) {
+    const descriptions = new Map<string, string>()
+    for (const [name, node] of level.node.children) {
+      if (node.description) descriptions.set(name, node.description)
+    }
+    return formatCommandsHelp(level.subcommands, descriptions)
+  }
   if (level.node.endpoint && level.subcommands.length === 0) return formatCommandUsage(level.words.join(' '))
-  return formatSubcommandsHelp(level.words.join(' '), level.subcommands)
+  return formatSubcommandsHelp(level.words.join(' '), level.subcommands, level.node.description)
 }
 
 async function showHelp(words: string[], requestedDepth: unknown): Promise<void> {

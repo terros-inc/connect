@@ -21,14 +21,14 @@ To see help text, you can run:
   terros <command> <subcommand> ... help
 `.trim()
 
-export function formatCommandsHelp(commands: string[]): string {
+export function formatCommandsHelp(commands: string[], descriptions: ReadonlyMap<string, string> = new Map()): string {
   const lines = [
     `usage: terros <command> [<subcommand> ...] [parameters]`,
     '',
     GETTING_STARTED_HELP,
     '',
     'Commands:',
-    ...commands.map((command) => `  ${command}`),
+    ...commands.map((command) => `  ${command}${descriptions.get(command) ? `  ${descriptions.get(command)}` : ''}`),
     '',
     `Run "terros <command> help" to see subcommands.`,
     `Run "terros --version" to print the installed CLI version.`,
@@ -39,10 +39,11 @@ export function formatCommandsHelp(commands: string[]): string {
   return lines.join('\n')
 }
 
-export function formatSubcommandsHelp(command: string, subcommands: string[]): string {
+export function formatSubcommandsHelp(command: string, subcommands: string[], description?: string): string {
   const lines = [
     `usage: terros ${command} <subcommand> [parameters]`,
     '',
+    ...(description ? [description, ''] : []),
     'Subcommands:',
     ...subcommands.map((subcommand) => `  ${subcommand}`),
     '',
