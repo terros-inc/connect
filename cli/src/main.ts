@@ -8,6 +8,7 @@ import {
   getExampleArguments,
   isStringParameterType,
   matchesStringLiteral,
+  type Endpoint,
   type EndpointGroups,
   type CommandNode,
   type EndpointParameter,
@@ -205,7 +206,7 @@ async function run(argv: string[]): Promise<void> {
       return
     }
     if (refreshStatus !== undefined) {
-      reportError(unknownParameterMessage(error, refreshStatus))
+      reportError(unknownParameterMessage(error, endpoint, refreshStatus))
       process.exitCode = 1
       return
     }
@@ -229,7 +230,7 @@ async function run(argv: string[]): Promise<void> {
       input = buildEndpointInput(endpoint, flags, base)
     } catch (retryError) {
       if (!(retryError instanceof UnknownParameterError)) throw retryError
-      reportError(unknownParameterMessage(retryError, refreshStatus))
+      reportError(unknownParameterMessage(retryError, endpoint, refreshStatus))
       process.exitCode = 1
       return
     }
@@ -461,12 +462,28 @@ function unknownCommandMessage(words: string[], level: CommandLevel, refreshStat
   return `Unknown command: terros ${words.join(' ')}. The API schema could not be refreshed; retry with \`terros api refresh\` or update the CLI with \`npm install -g @terros-inc/cli\`.`
 }
 
-function unknownParameterMessage(error: unknown, refreshStatus?: SchemaStatus): string {
-  const message = error instanceof Error ? error.message : String(error)
+function parameterFlagHints(error: UnknownParameterError, endpoint: Endpoint): string[] {
+  const names = getEndpointInputParameters(endpoint).map((parameter) => parameter.name)
+  return error.parameters.flatMap((name) => {
+    const suggestion =
+      names.find((known) => known.toLowerCase() === name.toLowerCase()) ??
+      names.find((known) => isOneEditAway(name, known))
+    return suggestion === undefined ? [] : [`Did you mean --${suggestion}?`]
+  })
+}
+
+function unknownParameterMessage(
+  error: UnknownParameterError,
+  endpoint: Endpoint,
+  refreshStatus?: SchemaStatus
+): string {
+  const hints = parameterFlagHints(error, endpoint)
+  const message = `${error.message}.${hints.length > 0 ? ` ${hints.join(' ')}` : ''}`
+  if (hints.length === error.parameters.length) return message
   if (refreshStatus === 'available') {
-    return `${message}. The refreshed API schema still does not include this parameter; check whether it is supported for your account. For a manual schema retry, run \`terros api refresh\`.`
+    return `${message} The refreshed API schema still does not include this parameter; check whether it is supported for your account. For a manual schema retry, run \`terros api refresh\`.`
   }
-  return `${message}. The API schema could not be refreshed; retry with \`terros api refresh\` or update the CLI with \`npm install -g @terros-inc/cli\`.`
+  return `${message} The API schema could not be refreshed; retry with \`terros api refresh\` or update the CLI with \`npm install -g @terros-inc/cli\`.`
 }
 
 function isLikelyBuiltinTypo(words: string[], level: CommandLevel): boolean {

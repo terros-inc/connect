@@ -1018,6 +1018,109 @@ it('refreshes and retries when an endpoint gains a parameter', async () => {
   expect(process.exitCode).toBeUndefined()
 })
 
+describe('unknown endpoint flags', () => {
+  let stderr: ReturnType<typeof vi.spyOn>
+  const errorOutput = (): string => stderr.mock.calls.map((args: unknown[]) => args.join(' ')).join('\n')
+
+  beforeEach(() => {
+    stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  })
+
+  afterEach(() => stderr.mockRestore())
+
+  it.each(['eventid', 'EVENTID', 'evntId', 'eventIdd', 'eventXd'])(
+    'rejects --%s with the real flag instead of schema-refresh advice',
+    async (flag) => {
+      const endpoints = parseEndpoints(schemaWithParameter('/event/get', 'eventId'))
+      vi.mocked(loadEndpoints).mockResolvedValue(endpoints)
+      vi.mocked(loadEndpointsAfterRefresh).mockResolvedValue({ endpoints, schemaStatus: 'available' })
+
+      await main(['event', 'get', `--${flag}`, 'Event.example'])
+
+      expect(errorOutput()).toContain(`Unknown parameter(s): --${flag}`)
+      expect(errorOutput()).toContain('Did you mean --eventId?')
+      expect(errorOutput()).not.toContain('schema')
+      expect(errorOutput()).not.toContain('api refresh')
+      expect(loadEndpointsAfterRefresh).toHaveBeenCalledOnce()
+      expect(call).not.toHaveBeenCalled()
+      expect(process.exitCode).toBe(1)
+
+      process.exitCode = undefined
+      stderr.mockClear()
+      await main(['event', 'get', '--eventId', 'Event.example'])
+
+      expect(call).toHaveBeenCalledExactlyOnceWith('/event/get', { eventId: 'Event.example' })
+      expect(stderr).not.toHaveBeenCalled()
+      expect(process.exitCode).toBeUndefined()
+    }
+  )
+
+  it('suggests the correctly cased flag when the endpoint is only found after refresh', async () => {
+    schema('/company/list')
+    vi.mocked(loadEndpointsAfterRefresh).mockResolvedValue({
+      endpoints: parseEndpoints(schemaWithParameter('/event/get', 'eventId')),
+      schemaStatus: 'available',
+    })
+
+    await main(['event', 'get', '--eventid', 'Event.example'])
+
+    expect(errorOutput()).toContain('Did you mean --eventId?')
+    expect(errorOutput()).not.toContain('api refresh')
+    expect(loadEndpointsAfterRefresh).toHaveBeenCalledOnce()
+    expect(call).not.toHaveBeenCalled()
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('accepts a newly added parameter even when it resembles a cached flag', async () => {
+    vi.mocked(loadEndpoints).mockResolvedValue(parseEndpoints(schemaWithParameter('/event/get', 'eventId')))
+    vi.mocked(loadEndpointsAfterRefresh).mockResolvedValue({
+      endpoints: parseEndpoints(schemaWithParameter('/event/get', 'eventIds')),
+      schemaStatus: 'available',
+    })
+
+    await main(['event', 'get', '--eventIds', 'Event.example'])
+
+    expect(loadEndpointsAfterRefresh).toHaveBeenCalledOnce()
+    expect(call).toHaveBeenCalledExactlyOnceWith('/event/get', { eventIds: 'Event.example' })
+    expect(stderr).not.toHaveBeenCalled()
+    expect(process.exitCode).toBeUndefined()
+  })
+
+  it('suggests a flag added by refresh without blaming the refreshed schema', async () => {
+    schema('/event/get')
+    vi.mocked(loadEndpointsAfterRefresh).mockResolvedValue({
+      endpoints: parseEndpoints(schemaWithParameter('/event/get', 'eventId')),
+      schemaStatus: 'available',
+    })
+
+    await main(['event', 'get', '--eventid', 'Event.example'])
+
+    expect(errorOutput()).toContain('Did you mean --eventId?')
+    expect(errorOutput()).not.toContain('schema')
+    expect(errorOutput()).not.toContain('api refresh')
+    expect(call).not.toHaveBeenCalled()
+    expect(process.exitCode).toBe(1)
+  })
+
+  it.each(['available', 'failed'] as const)(
+    'keeps schema-refresh advice for an unmatched flag when refresh is %s',
+    async (schemaStatus) => {
+      const endpoints = parseEndpoints(schemaWithParameter('/event/get', 'eventId'))
+      vi.mocked(loadEndpoints).mockResolvedValue(endpoints)
+      vi.mocked(loadEndpointsAfterRefresh).mockResolvedValue({ endpoints, schemaStatus })
+
+      await main(['event', 'get', '--unsupported', 'example'])
+
+      expect(errorOutput()).toContain('Unknown parameter(s): --unsupported')
+      expect(errorOutput()).toContain('terros api refresh')
+      expect(errorOutput()).not.toContain('Did you mean')
+      expect(loadEndpointsAfterRefresh).toHaveBeenCalledOnce()
+      expect(call).not.toHaveBeenCalled()
+      expect(process.exitCode).toBe(1)
+    }
+  )
+})
+
 it('reuses stdin input when refreshing for a new parameter', async () => {
   schema('/garden/bed/list')
   vi.mocked(loadEndpointsAfterRefresh).mockResolvedValue({
