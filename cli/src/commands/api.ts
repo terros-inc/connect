@@ -4,7 +4,7 @@ import { buildTerrosClient } from '../api/query'
 import { runApiHistoryQuery } from '../apiHistory'
 import { clearOpenApiCache } from '../cache'
 import { formatOutput } from '../formatOutput'
-import { loadEndpointsAfterRefresh } from '../loadEndpoints'
+import { loadEndpointsAfterRefresh, loadOfflineEndpoints } from '../loadEndpoints'
 import { reportError } from '../reportError'
 import { apiCallParameters, parseApiCallParams } from './apiCallParams'
 import { apiLogParameters, parseApiLogParams } from './apiLogParams'
@@ -18,6 +18,14 @@ export const apiCommands = {
     parameters: apiCallParameters,
     async run({ params, args }: CommandContext): Promise<void> {
       const { path, body } = parseApiCallParams(params, args)
+      const endpoints = await loadOfflineEndpoints().catch(() => undefined)
+      const schemaPath = path.startsWith('/') ? path : `/${path}`
+      if (
+        endpoints !== undefined &&
+        !Object.values(endpoints).some((group) => Object.values(group).some((endpoint) => endpoint.path === schemaPath))
+      ) {
+        reportError(`Warning: No endpoint ${schemaPath} in the API schema; run \`terros help\`. Calling it anyway.`)
+      }
       const response = await buildTerrosClient().call(path, body)
       console.log(formatOutput(withoutUploadUrls(response)))
     },
@@ -41,7 +49,7 @@ export const apiCommands = {
   },
   log: {
     description:
-      "Recent production API requests (app, API key, Connect key, CLI), newest first, from the last day by default and at most the last 7 days. Some calls aren't logged, such as sign-in, password, token and history calls. To read an older window within those 7 days, pass --until (ISO 8601); --since then defaults to one day before it. New records appear within about 60 s. Requires internal access. Use `terros apiHistory start` instead to filter by user or see the whole query response.",
+      "Recent production API requests (app, API key, Connect key, CLI), newest first, from the last day by default and at most the last 7 days. Typed API errors are stored as HTTP 200, so a row with `status: 200` can still be an error. Stored `success=false` marks an error; returned rows expose its type in `errorType` and its message in `error`, not `success`. --errorsOnly filters by stored `success=false`, not HTTP status. Some calls aren't logged, such as sign-in, password, token and history calls. Requests blocked by the firewall (HTTP 429) or killed by a request timeout are not recorded and will not appear in `terros api log` results. To read an older window within those 7 days, pass --until (ISO 8601); --since then defaults to one day before it. New records appear within about 60 s. Requires internal access. Use `terros apiHistory start` instead to filter by user or see the whole query response.",
     parameters: apiLogParameters,
     async run({ params }: { params: ParsedArgs }): Promise<void> {
       const result = await runApiHistoryQuery(buildTerrosClient(), parseApiLogParams(params))

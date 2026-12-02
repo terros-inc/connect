@@ -201,6 +201,69 @@ describe('a built-in nothing lands on', () => {
   })
 })
 
+describe('api call', () => {
+  let stderr: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    schema('/account/get')
+    vi.mocked(loadOfflineEndpoints).mockResolvedValue(parseEndpoints(spec('/account/get')))
+    stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  })
+
+  afterEach(() => stderr.mockRestore())
+
+  it('distinguishes an unknown path from a missing record when HTTP returns Not Found', async () => {
+    call.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404 }))
+
+    await runCli(['api', 'call', '/not-a-real-endpoint'])
+
+    expect(call).toHaveBeenCalledExactlyOnceWith('/not-a-real-endpoint', {})
+    expect(stderr.mock.calls).toEqual([
+      ['Warning: No endpoint /not-a-real-endpoint in the API schema; run `terros help`. Calling it anyway.'],
+      ['Not Found'],
+    ])
+    expect(process.exitCode).toBe(1)
+    expect(log).not.toHaveBeenCalled()
+    expect(loadOfflineEndpoints).toHaveBeenCalledOnce()
+    expect(loadEndpoints).toHaveBeenCalledOnce()
+  })
+
+  it('still calls an unpublished endpoint and keeps its JSON response on stdout', async () => {
+    await main(['api', 'call', 'not-a-real-endpoint', '--body', '{"eventId":"Event.example"}'])
+
+    expect(call).toHaveBeenCalledExactlyOnceWith('not-a-real-endpoint', { eventId: 'Event.example' })
+    expect(stderr).toHaveBeenCalledExactlyOnceWith(
+      'Warning: No endpoint /not-a-real-endpoint in the API schema; run `terros help`. Calling it anyway.'
+    )
+    expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toEqual({ ok: true })
+    expect(process.exitCode).toBeUndefined()
+  })
+
+  it.each(['/account/get', 'account/get'])(
+    'preserves a missing-record error for the listed endpoint %s',
+    async (path) => {
+      call.mockRejectedValue(new TerrosApiError({ type: 'error', error: 'NotFound', message: 'Account not found' }))
+
+      await runCli(['api', 'call', path, '--body', '{"accountId":"Account.example"}'])
+
+      expect(call).toHaveBeenCalledExactlyOnceWith(path, { accountId: 'Account.example' })
+      expect(stderr).toHaveBeenCalledExactlyOnceWith('NotFound: Account not found')
+      expect(process.exitCode).toBe(1)
+    }
+  )
+
+  it('still calls an endpoint when the schema cannot be loaded', async () => {
+    vi.mocked(loadEndpoints).mockRejectedValue(new Error('ENOENT: terros.yml'))
+    vi.mocked(loadOfflineEndpoints).mockRejectedValue(new Error('ENOENT: terros.yml'))
+
+    await main(['api', 'call', '/not-a-real-endpoint'])
+
+    expect(call).toHaveBeenCalledExactlyOnceWith('/not-a-real-endpoint', {})
+    expect(stderr).not.toHaveBeenCalled()
+    expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toEqual({ ok: true })
+  })
+})
+
 describe('an endpoint command', () => {
   it('keeps a leading-zero account match source ID exactly as typed', async () => {
     vi.mocked(loadEndpoints).mockResolvedValue(parseEndpoints(schemaWithParameter('/account/match', 'sourceId')))
