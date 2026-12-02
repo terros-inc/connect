@@ -522,9 +522,14 @@ describe('sendAccount', () => {
     error.mockRestore()
   })
 
-  test('declares the install field and permissions used by Send', () => {
+  // Send writes its state field on every synced event; without the grant a hidden or role-restricted field is
+  // refused to the install's key, so update sync fails as not authorized.
+  test('declares the install field, state-field grant and permissions used by Send', () => {
     const send = manifest.scripts.find((script) => script.slug === 'acculynx-send')
     expect(send?.configSchema.find((field) => field.name === 'testMode')?.type).toBe('boolean')
+    expect(send?.configSchema.find((field) => field.name === 'syncStateFieldId')).toMatchObject({
+      customFieldAccess: 'write',
+    })
     expect(send?.permissions).toEqual(['account:list', 'account:save'])
   })
 

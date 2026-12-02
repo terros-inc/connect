@@ -58,7 +58,8 @@
         {
           "name": "syncStateFieldId",
           "type": "string",
-          "description": "Required when syncUpdates is on. Terros account text custom field ID used privately by Send to remember the last synced fields and sent note IDs."
+          "customFieldAccess": "write",
+          "description": "Required when syncUpdates is on. Terros account text custom field ID used privately by Send to remember the last synced fields and sent note IDs. The install gets read and write access to this field even if it is hidden or role-restricted, so the user saving the install must be able to view and edit it."
         }
       ],
       "authSchema": {
