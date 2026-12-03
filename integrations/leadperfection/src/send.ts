@@ -1,14 +1,22 @@
 import { randomUUID } from 'node:crypto'
 import {
+  type AccountData,
   type AccountWebhook,
   type AccountWebhookData,
+  type CustomFieldId,
   IntegrationError,
   PermanentError,
   type TerrosClient,
   wrapConnectHandler,
 } from '@terros-inc/sdk'
 import { DateTime } from 'luxon'
-import { LeadAddUncertainError, type LeadAddRequest, LeadPerfectionClient, readSecrets } from './leadperfection.ts'
+import {
+  LeadAddUncertainError,
+  type LeadAddRequest,
+  LeadPerfectionClient,
+  lookup,
+  readSecrets,
+} from './leadperfection.ts'
 
 export const LEADPERFECTION_SOURCE = 'LeadPerfection'
 
@@ -17,6 +25,8 @@ export type SendConfig = {
   srs_id?: string
   sender?: string
   productID?: string
+  productCustomFieldId?: string
+  productCodes?: Record<string, string>
   brn_id?: string
   timeZone?: string
 }
@@ -69,7 +79,7 @@ export async function sendAccount(
     return
   }
 
-  const lead = toLeadAdd(account, stored.appointmentDate, config, srsId)
+  const lead = toLeadAdd(account, stored, config, srsId)
   if (!lead) {
     console.log(`Skipping account ${account.id}: the resident needs a first and last name for LeadPerfection`)
     return
@@ -196,7 +206,7 @@ async function updateAfterClaim(
 
 export function toLeadAdd(
   account: AccountWebhookData,
-  appointmentDate: number | undefined,
+  stored: Pick<AccountData, 'appointmentDate' | 'customFields'>,
   config: SendConfig,
   srsId: number
 ): LeadAddRequest | undefined {
@@ -224,10 +234,24 @@ export function toLeadAdd(
     pro_id: clientUserId && /^\d+$/.test(clientUserId) ? Number(clientUserId) : undefined,
     sender: text(config.sender),
     srs_id: srsId,
-    productID: text(config.productID),
+    productID: toProductId(account, stored, config),
     brn_id: text(config.brn_id),
-    ...toAppointment(appointmentDate, text(config.timeZone) ?? account.owner?.timeZone),
+    ...toAppointment(stored.appointmentDate, text(config.timeZone) ?? account.owner?.timeZone),
   }
+}
+
+// The account's product custom field value, mapped to a LeadPerfection product code, wins over the install's single
+// productID. The stored account is read first because the webhook can be older than it.
+function toProductId(
+  account: AccountWebhookData,
+  stored: Pick<AccountData, 'customFields'>,
+  config: SendConfig
+): string | undefined {
+  const fieldId = text(config.productCustomFieldId) as CustomFieldId | undefined
+  const value = fieldId ? (stored.customFields?.[fieldId] ?? account.customFieldMap?.[fieldId]) : undefined
+  const mapped =
+    typeof value === 'string' || typeof value === 'number' ? lookup(config.productCodes, String(value)) : undefined
+  return mapped ?? text(config.productID)
 }
 
 export function toPascalCase(value: string): string {

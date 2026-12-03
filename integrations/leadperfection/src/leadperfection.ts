@@ -308,3 +308,12 @@ export function fromLeadPerfectionDate(value: string | undefined, zone: string):
   const date = DateTime.fromISO(value.trim(), { zone })
   return date.isValid ? date.toMillis() : undefined
 }
+
+// Keys are matched without case or padding, since LeadPerfection pads some codes with spaces and
+// mapping keys are typed by hand.
+export function lookup(mapping: Record<string, string> | undefined, value: string | undefined): string | undefined {
+  if (!mapping || !value) return undefined
+  const key = value.trim().toLowerCase()
+  const found = Object.entries(mapping).find(([name]) => name.trim().toLowerCase() === key)
+  return found?.[1]?.trim() || undefined
+}

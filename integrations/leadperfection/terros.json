@@ -28,7 +28,19 @@
         {
           "name": "productID",
           "type": "string",
-          "description": "Optional. LeadPerfection product code (SETUP - TERRITORY - PRODUCTS) for the lead's product interest."
+          "description": "Optional. LeadPerfection product code (SETUP - TERRITORY - PRODUCTS) for the lead's product interest. Used when productCustomFieldId and productCodes give no code for the account."
+        },
+        {
+          "name": "productCustomFieldId",
+          "type": "string",
+          "customFieldAccess": "read",
+          "description": "Optional. Terros account custom field ID (CF.*) holding the account's product. Its value is looked up in productCodes. The install gets read access to this field even if it is role-restricted."
+        },
+        {
+          "name": "productCodes",
+          "type": "mapping",
+          "dataType": "None",
+          "description": "Key: a value of the productCustomFieldId field, such as Windows. Value: the LeadPerfection product code to send, such as Win. A blank or unlisted value sends productID instead."
         },
         {
           "name": "brn_id",
