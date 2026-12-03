@@ -12,6 +12,7 @@ import {
   type JobStatusChange,
   type LeadLink,
   LeadPerfectionClient,
+  lookup,
   readSecrets,
   type SalesAppointment,
   toLeadPerfectionDate,
@@ -353,14 +354,6 @@ function toAccountId(lead: LeadLink): AccountId | undefined {
 export function phoneDigits(value: unknown): string | undefined {
   const digits = typeof value === 'string' ? value.replace(/\D/g, '') : ''
   return digits.length >= 10 ? digits.slice(-10) : undefined
-}
-
-// Keys are matched without case or padding, since LeadPerfection pads some codes with spaces.
-function lookup(mapping: Record<string, string> | undefined, value: string | undefined): string | undefined {
-  if (!mapping || !value) return undefined
-  const key = value.trim().toLowerCase()
-  const found = Object.entries(mapping).find(([name]) => name.trim().toLowerCase() === key)
-  return found?.[1]?.trim() || undefined
 }
 
 function clean(value: unknown): string | undefined {

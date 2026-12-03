@@ -35,6 +35,7 @@ When a call is refused for a missing permission, the run fails with a message na
    - `sendStageIds` (required): comma-separated Terros stage IDs, such as the stage where an appointment is set.
    - `srs_id` (required): the numeric LeadPerfection source sub ID for these leads (SETUP - CUSTOMER - SOURCE SUBS).
    - `sender`, `productID`, `brn_id` (optional): LeadPerfection sender name, product code and market. Left blank, they are not sent, and LeadPerfection picks the market from product and ZIP code.
+   - `productCustomFieldId` and `productCodes` (optional): a Terros account custom field that holds each account's product, and its values → LeadPerfection product codes, for example `Windows` → `Win`. Values match without case or surrounding spaces. An account whose field is blank or not in `productCodes` gets `productID`.
    - `timeZone` (optional): the IANA time zone of appointment times, such as `America/Chicago`. Blank uses the account owner's time zone.
 3. **LeadPerfection Sync** config:
    - `workflowId` (required): the Terros workflow of the mapped stages.
@@ -49,18 +50,19 @@ When a call is refused for a missing permission, the run fails with a message na
 
 An account in one of `sendStageIds` with no `externalLeadId` becomes one LeadPerfection lead (`LeadAdd`):
 
-| LeadPerfection                            | Terros                                                                                      |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `firstname`, `lastname`                   | Resident's first and last name. An account missing either is skipped.                       |
-| `address1`, `city`                        | Address line 1 (up to 40 characters) and city, in title case                                |
-| `state`, `zip`                            | Two-letter state; 5-digit ZIP, or a Canadian postal code up to 7 characters                 |
-| `phone`, `email`                          | Resident's phone and email                                                                  |
-| `user1`, `user2`                          | Owner's (setter's) and closer's email                                                       |
-| `notes`                                   | Account note                                                                                |
-| `apptdate`, `appttime`                    | The account's appointment, both or neither, in the configured or owner's time zone          |
-| `lognumber`                               | Terros account ID, which Sync uses to find the account again                                |
-| `pro_id`                                  | Owner's Terros external user ID, when it is a number (the rep's LeadPerfection employee ID) |
-| `sender`, `srs_id`, `productID`, `brn_id` | Install config                                                                              |
+| LeadPerfection               | Terros                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------- |
+| `firstname`, `lastname`      | Resident's first and last name. An account missing either is skipped.                       |
+| `address1`, `city`           | Address line 1 (up to 40 characters) and city, in title case                                |
+| `state`, `zip`               | Two-letter state; 5-digit ZIP, or a Canadian postal code up to 7 characters                 |
+| `phone`, `email`             | Resident's phone and email                                                                  |
+| `user1`, `user2`             | Owner's (setter's) and closer's email                                                       |
+| `notes`                      | Account note                                                                                |
+| `apptdate`, `appttime`       | The account's appointment, both or neither, in the configured or owner's time zone          |
+| `lognumber`                  | Terros account ID, which Sync uses to find the account again                                |
+| `pro_id`                     | Owner's Terros external user ID, when it is a number (the rep's LeadPerfection employee ID) |
+| `productID`                  | The account's `productCustomFieldId` value mapped through `productCodes`, else `productID`  |
+| `sender`, `srs_id`, `brn_id` | Install config                                                                              |
 
 Once an account has an `externalLeadId`, Send skips it. Sync sets one on every account it links to or creates from a LeadPerfection customer (the customer's inbound lead ID, or `leadperfection:` and the customer ID when it has none), so Sync moving an account into a send stage does not send it back. Changes after the first send are not sent.
 

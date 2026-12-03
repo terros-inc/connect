@@ -96,6 +96,38 @@ describe('LeadPerfection Send', () => {
     expect(lp.added[0]).not.toHaveProperty('pro_id')
   })
 
+  // A product read from the wrong place, or no fallback, would send leads with the wrong or no product.
+  describe('productID', () => {
+    const field = 'CF.example' as const
+    const mapped = {
+      ...config,
+      productID: 'Gen',
+      productCustomFieldId: field,
+      productCodes: { Windows: 'Win', ' patio covers ': 'PC' },
+    }
+
+    it.each([
+      ['the stored value mapped', mapped, { [field]: 'Other' }, { [field]: 'Windows' }, 'Win'],
+      ['a webhook value mapped without case or padding', mapped, { [field]: 'Patio Covers ' }, undefined, 'PC'],
+      ['productID for an unmapped value', mapped, {}, { [field]: 'Pergolas' }, 'Gen'],
+      ['productID for a blank value', mapped, {}, { [field]: ' ' }, 'Gen'],
+      ['productID for a missing field', mapped, {}, {}, 'Gen'],
+      [
+        'no product for an unmapped value without productID',
+        { ...mapped, productID: '' },
+        {},
+        { [field]: 'Pergolas' },
+        undefined,
+      ],
+      ['productID without a product field', { ...config, productID: 'Gen' }, { [field]: 'Windows' }, undefined, 'Gen'],
+      ['no product without product config', config, { [field]: 'Windows' }, { [field]: 'Windows' }, undefined],
+    ])('sends %s', async (_, sendConfig, customFieldMap, customFields, productID) => {
+      const { lp } = await send(account({ customFieldMap }), customFields ? { customFields } : {}, sendConfig)
+
+      expect(lp.added[0]?.productID).toBe(productID)
+    })
+  })
+
   // apptdate and appttime are both sent or both left out; a guessed zone would book the wrong local time.
   it('sends the appointment in the configured zone, or none without a zone', async () => {
     const chicago = await send(account(), {}, { ...config, timeZone: 'America/Chicago' })
