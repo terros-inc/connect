@@ -6,6 +6,7 @@ TypeScript SDK, CLI and integrations for the Terros Sales platform.
 - [`cli`](cli/README.md): `@terros-inc/cli`, the `terros` command
 - `packages/*`: private shared packages
 - `integrations/*`: one Connect app each
+- [`plugins`](plugins/README.md): agent plugins for Claude and Cursor, such as the customer-facing [Terros plugin](plugins/terros/README.md)
 
 ## Releasing
 

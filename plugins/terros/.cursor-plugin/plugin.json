@@ -1,0 +1,15 @@
+{
+  "name": "terros",
+  "displayName": "Terros",
+  "version": "1.0.0",
+  "description": "Search your Terros accounts, appointments, tasks and teams from Cursor.",
+  "author": {
+    "name": "Terros"
+  },
+  "homepage": "https://www.terros.com",
+  "repository": "https://github.com/terros-inc/connect",
+  "license": "MIT",
+  "logo": "assets/logo.png",
+  "keywords": ["terros", "crm", "sales", "field-sales", "mcp"],
+  "mcpServers": "./mcp.json"
+}

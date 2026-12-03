@@ -3,6 +3,7 @@ packages:
   - cli
   - 'packages/*'
   - 'integrations/*'
+  - plugins
 blockExoticSubdeps: true
 catalogMode: strict
 cleanupUnusedCatalogs: true

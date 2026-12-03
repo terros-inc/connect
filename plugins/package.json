@@ -1,0 +1,14 @@
+{
+  "description": "Checks the agent plugins in this folder",
+  "devDependencies": {
+    "ajv": "catalog:"
+  },
+  "license": "MIT",
+  "name": "@terros-inc/plugins",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}
