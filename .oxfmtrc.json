@@ -12,6 +12,7 @@
     ".github",
     "patches",
     "scripts/check-public-data.mjs",
+    "plugins/cursor-schemas",
     "CLAUDE.md",
     "pnpm-lock.yaml",
     "package.json",

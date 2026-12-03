@@ -1,0 +1,16 @@
+{
+  "name": "terros",
+  "owner": {
+    "name": "Terros"
+  },
+  "metadata": {
+    "description": "The Terros plugin for Cursor: the hosted Terros MCP server and a skill for using it."
+  },
+  "plugins": [
+    {
+      "name": "terros",
+      "source": "./plugins/terros",
+      "description": "Search your Terros accounts, appointments, tasks and teams from Cursor."
+    }
+  ]
+}

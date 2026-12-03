@@ -6,6 +6,7 @@ TypeScript SDK, CLI and integrations for the Terros Sales platform. pnpm workspa
 - `cli` - `@terros-inc/cli`, the `terros` command, including `terros connect publish`
 - `packages/connect-common` - private shared package, a dependency of `sdk` and `cli`
 - `integrations/*` - one Connect app each (acculynx, airtable, apptoto, docusign, gohighlevel, jobnimbus, leadperfection, salesforce, servicetitan, terros-mirror, zoho)
+- `plugins` - agent plugins for Claude and Cursor (the customer-facing Terros plugin), listed by the root `.claude-plugin/` and `.cursor-plugin/` marketplaces; its `test` checks them. See [plugins/README.md](plugins/README.md)
 
 ## Setup and commands
 

@@ -1,0 +1,13 @@
+{
+  "name": "terros",
+  "description": "The Terros plugin for Claude: the hosted Terros MCP server and a skill for using it.",
+  "owner": {
+    "name": "Terros"
+  },
+  "plugins": [
+    {
+      "name": "terros",
+      "source": "./plugins/terros"
+    }
+  ]
+}
