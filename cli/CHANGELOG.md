@@ -141,9 +141,9 @@ Terros account. `terros mcp` now exits with an error on standard error that give
 configuration that still starts it fails with that message rather than reading help text as protocol messages. Setup
 and migration: [AI Clients](README.md#ai-clients).
 
-The hosted server's tools are read-only unless the connection enables writes, and Terros staff tools and
-impersonation are not on hosted production yet. Until they are, CLI 2 still serves the local server:
-`npx -y @terros-inc/cli@2 mcp`.
+The hosted server's tools are read-only unless the connection enables writes. Staff tools and impersonation are now
+available there; see [AI Clients](README.md#ai-clients) for the current connection options. CLI 2 still serves the
+local server for clients that need it while migrating: `npx -y @terros-inc/cli@2 mcp`.
 
 Every other command and sign-in are unchanged; the API commands change only as described below.
 
