@@ -1,0 +1,63 @@
+# Review tier map: which review each changed path needs before it merges to main.
+#
+# - A PR's tier is the highest tier of any file it changes, and a path that matches several
+#   patterns takes the highest, so the order of patterns never matters.
+# - Tiers come from these paths only, never from the author's choice. A label or a reviewer may
+#   raise a PR's tier; only a change to this file can lower one.
+# - A changed path this map doesn't list is T2.
+# - Patterns are globs in GitHub's ruleset syntax: `*` stays within one directory, `**` crosses
+#   them. The GitHub ruleset's required-reviewer rule is generated from the T3 and T4 lists.
+humanTeam: developers # GitHub team whose approvals count as human approval
+tiers:
+  T0:
+    - "**/*.md"
+    - "LICENSE"
+  T1:
+    - "integrations/**"
+    - "cli/src/**"
+    - "cli/smoke/**"
+  T2:
+    # Published libraries every integration builds on: a change here reaches all of them.
+    - "sdk/**"
+    - "packages/**"
+    # The app manifest: permissions, config schema and entrypoints an app is published with.
+    - "integrations/*/terros.json"
+    # Dependencies, build, packaging and toolchain.
+    - "package.json"
+    - "**/package.json"
+    - "pnpm-lock.yaml"
+    - "pnpm-workspace.yaml"
+    - "**/tsconfig.json"
+    - "**/tsdown*.config.ts"
+    - "**/vitest.config.ts"
+    - "cli/cli.js"
+    - "cli/configSchema.json"
+    # Editor, lint, format and git config.
+    - ".vscode/**"
+    - ".nvmrc"
+    - ".oxfmtrc.json"
+    - ".oxlintrc.json"
+    - ".gitattributes"
+    - ".gitignore"
+  T3:
+    # Auth: sign-in, tokens and staff impersonation.
+    - "cli/src/auth/**"
+    - "cli/src/commands/auth.ts"
+    - "cli/src/impersonation.ts"
+    - "packages/connect-common/src/oauth/**"
+    # CI, publishing, and the check that keeps customer data out of this public repository.
+    - ".github/workflows/**"
+    - ".github/actions/**"
+    - ".githooks/**"
+    - "scripts/**"
+  T4:
+    # The review controls themselves.
+    - ".github/review-tiers.yml"
+    - ".github/CODEOWNERS"
+    - "CODEOWNERS"
+    - "docs/CODEOWNERS"
+    # Automated review config: the repository guidance the bot reviewer follows (and the only
+    # in-repo place a merge can be pre-authorized), and the Open Code Review workflow.
+    - "**/AGENTS.md"
+    - "**/CLAUDE.md"
+    - ".github/workflows/open-code-review.yml"
