@@ -11,7 +11,7 @@
   "repository": "https://github.com/terros-inc/connect",
   "license": "MIT",
   "keywords": ["terros", "crm", "sales", "field-sales", "mcp"],
-  "icon": "./assets/logo.png",
+  "icon": "./.claude-plugin/icon.png",
   "supportUrl": "https://help.terros.com/en/",
   "privacyPolicyUrl": "https://www.terros.com/privacy-policy",
   "termsOfServiceUrl": "https://www.terros.com/terms-of-service"
