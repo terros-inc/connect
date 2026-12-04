@@ -9,7 +9,7 @@
   "homepage": "https://www.terros.com",
   "repository": "https://github.com/terros-inc/connect",
   "license": "MIT",
-  "logo": "assets/logo.png",
+  "logo": ".claude-plugin/icon.png",
   "keywords": ["terros", "crm", "sales", "field-sales", "mcp"],
   "mcpServers": "./mcp.json"
 }
