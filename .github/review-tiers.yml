@@ -21,6 +21,10 @@ tiers:
     # Published libraries every integration builds on: a change here reaches all of them.
     - "sdk/**"
     - "packages/**"
+    # The published Claude and Cursor plugin listings.
+    - "plugins/**"
+    - ".claude-plugin/**"
+    - ".cursor-plugin/**"
     # Dependencies, build, packaging and toolchain.
     - "package.json"
     - "**/package.json"
@@ -51,6 +55,27 @@ tiers:
     # it asks the customer for; the CLI checks published permissions against this list.
     - "integrations/*/terros.json"
     - "cli/src/connect/permissionTypes.ts"
+    # Webhook destinations and credentials: each app's client for the outside system it sends customer records to, which
+    # fixes or validates the destination URL and attaches the customer's stored credentials, and the configurable alert
+    # webhook. The manifest schema declares which credentials an app may ask for.
+    - "integrations/acculynx/src/acculynx.ts"
+    - "integrations/airtable/src/index.ts"
+    - "integrations/apptoto/src/apptoto.ts"
+    - "integrations/docusign/src/outgoing.ts"
+    - "integrations/gohighlevel/src/alerts.ts"
+    - "integrations/gohighlevel/src/util.ts"
+    - "integrations/jobnimbus/src/jobnimbus.ts"
+    - "integrations/leadperfection/src/leadperfection.ts"
+    - "integrations/salesforce/src/api.ts"
+    - "integrations/servicetitan/src/servicetitan.ts"
+    - "cli/src/connect/configSchema.ts"
+    - "cli/configSchema.json"
+    # Where credentials go: the API hosts the CLI accepts before it sends a user's token, and the MCP server addresses
+    # the published plugins point customers' AI clients at (and the test that pins them and forbids stored credentials).
+    - "packages/connect-common/src/environment.ts"
+    - "plugins/terros/.mcp.json"
+    - "plugins/terros/mcp.json"
+    - "plugins/check.test.mjs"
     # PII: the demo app that copies customer accounts from one Terros company into another.
     - "integrations/terros-mirror/**"
     # CI, publishing, and the check that keeps customer data out of this public repository.
