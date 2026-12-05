@@ -27,7 +27,9 @@ source (`url` `terros-inc/connect`, `path` `plugins/terros`), or upload a ZIP of
 `pnpm --filter @terros-inc/plugins test` (part of `pnpm -r test` in CI) validates both marketplaces and each plugin
 against Cursor's published schemas (vendored in `cursor-schemas/` from `cursor/plugins`), and checks the exact MCP
 server addresses, that no server carries headers or other credentials, that every manifest path is relative and stays
-inside its folder, the skills' front matter, and that both manifests agree on name and version. Claude's own validator
-is `claude plugin validate --strict plugins/terros` and `claude plugin validate .`, which need Claude Code installed.
+inside its folder, the skills' front matter, that both manifests agree on name and version, and that the plugin folder
+bundles no images or fonts: Claude's directory refuses a plugin that does, so the listings name the hosted logo by URL.
+Claude's own validator is `claude plugin validate --strict plugins/terros` and `claude plugin validate .`, which need
+Claude Code installed.
 
 Raise `version` in both manifests with every release: Claude and Cursor keep users on a version until it changes.

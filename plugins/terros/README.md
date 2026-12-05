@@ -38,7 +38,7 @@ account: ask your company's Terros administrator if you don't have one.
 
 This folder, `plugins/terros` in [terros-inc/connect](https://github.com/terros-inc/connect), is the plugin. Claude
 reads `.claude-plugin/plugin.json` and `.mcp.json`, Cursor reads `.cursor-plugin/plugin.json` and `mcp.json`, and both
-share `skills/` and the icon each manifest names.
+share `skills/`.
 
 ## Links
 
