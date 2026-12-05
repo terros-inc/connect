@@ -3,7 +3,7 @@
 Plugins for AI clients, published from this public repository. Everything here is public listing material: no customer
 data, credentials or internal links.
 
-- [`terros`](terros/README.md): the customer-facing Terros plugin for Claude and Cursor, the hosted Terros MCP server
+- [`terros`](terros/README.md): the customer-facing Terros plugin for AI assistants, the hosted Terros MCP server
   plus shared skills.
 
 ## Layout

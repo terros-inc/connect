@@ -2,7 +2,7 @@
   "name": "terros",
   "description": "The Terros plugin for Claude: the hosted Terros MCP server and a skill for using it.",
   "owner": {
-    "name": "Terros"
+    "name": "Terros Inc"
   },
   "plugins": [
     {

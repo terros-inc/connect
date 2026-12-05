@@ -1,4 +1,4 @@
-# Terros plugin for Claude and Cursor
+# Terros plugin for AI assistants
 
 [Terros](https://www.terros.com) is a sales platform for field sales teams. This plugin connects Claude or Cursor to
 your Terros company so you can work with your Terros data in a conversation: search accounts and locations, check and

@@ -44,6 +44,7 @@ test('both marketplaces list the plugin by a relative path to its folder', () =>
       [{ name: 'terros', source: './plugins/terros' }]
     )
     assert.equal(assertInside(ROOT, marketplace.plugins[0].source, `${client} source`), PLUGIN)
+    assert.equal(marketplace.owner.name, 'Terros Inc')
   }
   const validate = cursorSchema('marketplace')
   assert.ok(validate(readJson(join(ROOT, '.cursor-plugin', 'marketplace.json'))), ajv.errorsText(validate.errors))
@@ -66,12 +67,14 @@ test('the Claude manifest points at the listing URL and the public links', () =>
   assert.deepEqual(
     [
       claudeManifest.homepage,
+      claudeManifest.documentationUrl,
       claudeManifest.supportUrl,
       claudeManifest.privacyPolicyUrl,
       claudeManifest.termsOfServiceUrl,
     ],
     [
       'https://www.terros.com',
+      'https://docs.terros.com',
       'https://help.terros.com/en/',
       'https://www.terros.com/privacy-policy',
       'https://www.terros.com/terms-of-service',
@@ -83,6 +86,8 @@ test('both clients install the same plugin: name, version, license and shared sk
   for (const field of ['name', 'version', 'license', 'displayName']) {
     assert.equal(claudeManifest[field], cursorManifest[field], field)
   }
+  assert.equal(claudeManifest.author.name, 'Terros Inc')
+  assert.equal(cursorManifest.author.name, claudeManifest.author.name)
   for (const manifest of [claudeManifest, cursorManifest]) assert.equal(manifest.skills, undefined)
   const skills = readdirSync(join(PLUGIN, 'skills'))
   assert.ok(skills.length > 0)
