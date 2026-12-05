@@ -13,7 +13,7 @@ const CLAUDE_MCP_URL =
   'https://mcp.terros.com/mcp?tools=endpoints&toolsets=account,calendar,custom-field,disposition,location,search,task,team,user&writes=enabled'
 const CURSOR_MCP_URL = 'https://mcp.terros.com/mcp'
 // Claude's directory refuses a plugin that bundles an image it does not load, so both listings name the hosted logo.
-const LOGO_URL = 'https://www.terros.com/images/webclip.png'
+const LOGO_URL = 'https://www.terros.com/brand/terros-icon-blue.png'
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'))
 const claudeManifest = readJson(join(PLUGIN, '.claude-plugin', 'plugin.json'))
