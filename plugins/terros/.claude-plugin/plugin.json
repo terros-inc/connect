@@ -1,7 +1,7 @@
 {
   "name": "terros",
   "displayName": "Terros",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Work in Terros from your AI assistant: find accounts and locations, update accounts, schedule and reschedule appointments, update and complete tasks, set dispositions and custom fields, and look up your team, all under your own Terros sign-in and permissions.",
   "author": {
     "name": "Terros Inc",
@@ -11,7 +11,7 @@
   "repository": "https://github.com/terros-inc/connect",
   "license": "MIT",
   "keywords": ["terros", "crm", "sales", "field-sales", "mcp"],
-  "icon": "./.claude-plugin/icon.png",
+  "icon": "https://www.terros.com/images/webclip.png",
   "documentationUrl": "https://docs.terros.com",
   "supportUrl": "https://help.terros.com/en/",
   "privacyPolicyUrl": "https://www.terros.com/privacy-policy",

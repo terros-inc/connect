@@ -12,6 +12,8 @@ const PLUGIN = join(ROOT, 'plugins', 'terros')
 const CLAUDE_MCP_URL =
   'https://mcp.terros.com/mcp?tools=endpoints&toolsets=account,calendar,custom-field,disposition,location,search,task,team,user&writes=enabled'
 const CURSOR_MCP_URL = 'https://mcp.terros.com/mcp'
+// Claude's directory refuses a plugin that bundles an image it does not load, so both listings name the hosted logo.
+const LOGO_URL = 'https://www.terros.com/images/webclip.png'
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'))
 const claudeManifest = readJson(join(PLUGIN, '.claude-plugin', 'plugin.json'))
@@ -53,7 +55,7 @@ test('both marketplaces list the plugin by a relative path to its folder', () =>
 test('the Cursor manifest matches Cursor’s schema and points at the read-only hosted default', () => {
   const validate = cursorSchema('plugin')
   assert.ok(validate(cursorManifest), ajv.errorsText(validate.errors))
-  assertInside(PLUGIN, cursorManifest.logo, 'logo')
+  assert.equal(cursorManifest.logo, LOGO_URL)
   assert.equal(assertInside(PLUGIN, cursorManifest.mcpServers, 'mcpServers'), join(PLUGIN, 'mcp.json'))
   assertMcpConfig('mcp.json', CURSOR_MCP_URL)
 })
@@ -62,8 +64,7 @@ test('the Claude manifest points at the listing URL and the public links', () =>
   // Claude loads `.mcp.json` by default; a second declaration would only invite the two to drift.
   assert.equal(claudeManifest.mcpServers, undefined)
   assertMcpConfig('.mcp.json', CLAUDE_MCP_URL)
-  assert.match(claudeManifest.icon, /^\.\//)
-  assertInside(PLUGIN, claudeManifest.icon, 'icon')
+  assert.equal(claudeManifest.icon, LOGO_URL)
   assert.deepEqual(
     [
       claudeManifest.homepage,
@@ -97,6 +98,13 @@ test('both clients install the same plugin: name, version, license and shared sk
     assert.match(frontMatter, new RegExp(`^name: ${skill}$`, 'm'), `${skill}: name must match its folder`)
     assert.match(frontMatter, /^description: \S.*$/m, `${skill}: needs a one-line description`)
   }
+})
+
+test('the plugin folder bundles no images or fonts', () => {
+  const bundled = readdirSync(PLUGIN, { recursive: true }).filter((path) =>
+    /\.(png|jpe?g|gif|svg|webp|woff2?|ttf|otf)$/i.test(path)
+  )
+  assert.deepEqual(bundled, [])
 })
 
 test('the plugin has no hooks, mods, executables or local servers', () => {
