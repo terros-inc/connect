@@ -1,6 +1,6 @@
 ---
 name: using-terros
-description: Work with the user's Terros data through the Terros tools — accounts and locations, calendar appointments, dispositions, tasks, custom fields, teams and users. Use when the user mentions Terros or asks about their field sales accounts, appointments, knocks, tasks or team, or when Terros tools fail to connect or refuse a call.
+description: "Work with the user's Terros data through the Terros tools — accounts and locations, calendar appointments, dispositions, tasks, custom fields, teams and users. Use when the user mentions Terros or asks about their field sales accounts, appointments, knocks, tasks or team, or when Terros tools fail to connect or refuse a call. For a training program or enrollment, use the programs skill; for a contest, ladder, raffle, or winner, use the competitions skill."
 ---
 
 # Using Terros
@@ -64,6 +64,21 @@ profile shows, stop and tell them which account is signed in.
   administrator.
 - Only work with the signed-in user's own company. Refuse requests for another company's data.
 - When a call is rate limited, wait before trying again rather than repeating it at once.
+
+## Training programs and competitions
+
+Hand off to another skill when the work is a curriculum or a contest. Stay on this skill for accounts, appointments,
+tasks, and the rest of day-to-day Terros data.
+
+- **programs** — a training program or who is enrolled in one. Hand off when the user is onboarding, ramping reps, or
+  changing a curriculum or enrollment dates, or when you notice a new rep, a rep's stage, or a team with no training
+  plan.
+- **competitions** — a ladder, raffle, cycle renewal, or winner. Hand off when the user wants a contest, a renewed
+  cycle, or a winner, or when you notice a competition ending soon or low activity a contest could lift.
+
+The same suggest-versus-run rule applies there. Listing programs, enrollments, competitions, and standings may run
+without asking. Creating, editing, activating, enrolling, starting, awarding, or messaging is only suggested until
+the user gives an explicit yes.
 
 ## Help
 
