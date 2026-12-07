@@ -72,20 +72,26 @@
       "configSchema": [
         {
           "name": "workflowId",
-          "type": "string",
-          "description": "Required. Terros workflow ID (WF.*) of the mapped stages."
+          "type": "workflow",
+          "description": "Required. Choose the Terros workflow whose stages appointments and jobs can move accounts to."
         },
         {
           "name": "resultStages",
           "type": "mapping",
           "dataType": "None",
-          "description": "Key: a LeadPerfection appointment result (dsp_id), such as Set, Sale, DNS, DNS-U or CXL. Value: the Terros stage ID (S.*) to move the account to. Results not listed are left alone."
+          "valueType": "workflow-stage",
+          "workflowField": "workflowId",
+          "keyOptions": ["Set", "Sale", "DNS", "DNS-U", "CXL"],
+          "description": "Map each LeadPerfection appointment result (dsp_id) to a stage chosen from the selected workflow. Common results are suggested, and other site-specific results can be entered. Results not listed are left alone."
         },
         {
           "name": "jobStatusStages",
           "type": "mapping",
           "dataType": "None",
-          "description": "Key: a LeadPerfection job status, such as Complete. Value: the Terros stage ID (S.*). A mapped job status wins over the appointment result. Statuses not listed are left alone."
+          "valueType": "workflow-stage",
+          "workflowField": "workflowId",
+          "keyOptions": ["Complete"],
+          "description": "Map each LeadPerfection job status to a stage chosen from the selected workflow. Complete is suggested, and other site-specific statuses can be entered. A mapped job status wins over the appointment result; statuses not listed are left alone."
         },
         {
           "name": "requestType",
