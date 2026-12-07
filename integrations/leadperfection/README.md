@@ -38,9 +38,9 @@ When a call is refused for a missing permission, the run fails with a message na
    - `productCustomFieldId` and `productCodes` (optional): a Terros account custom field that holds each account's product, and its values → LeadPerfection product codes, for example `Windows` → `Win`. Values match without case or surrounding spaces. An account whose field is blank or not in `productCodes` gets `productID`.
    - `timeZone` (optional): the IANA time zone of appointment times, such as `America/Chicago`. Blank uses the account owner's time zone.
 3. **LeadPerfection Sync** config:
-   - `workflowId` (required): the Terros workflow of the mapped stages.
-   - `resultStages`: LeadPerfection appointment result → Terros stage ID, for example `Sale` → the stage for customers. Results are LeadPerfection disposition codes such as `Set`, `Sale`, `DNS`, `DNS-U` and `CXL`.
-   - `jobStatusStages`: LeadPerfection job status → Terros stage ID, for example `Complete` → the stage for completed jobs.
+   - `workflowId` (required): choose the Terros workflow whose stages Sync can move accounts to.
+   - `resultStages`: map each LeadPerfection appointment result to a stage picked from that workflow. The picker suggests the common disposition codes `Set`, `Sale`, `DNS`, `DNS-U` and `CXL`; you can also enter site-specific result codes.
+   - `jobStatusStages`: map each LeadPerfection job status to a stage picked from that workflow. The picker suggests `Complete`; you can also enter site-specific statuses.
    - `requestType` (optional): `update` (default) or `upsert`, see [Matching](#matching).
    - `lookbackDays` (optional): how many days back each run reads again. Defaults to 2.
    - `timeZone` (optional): your LeadPerfection site's IANA time zone, used for its dates. Defaults to UTC.
