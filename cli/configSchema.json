@@ -109,6 +109,22 @@
                           "type": "string",
                           "enum": ["mapping"]
                         },
+                        "valueType": {
+                          "type": "string",
+                          "enum": ["workflow-stage"]
+                        },
+                        "workflowField": {
+                          "type": "string"
+                        },
+                        "keyOptions": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "\\S"
+                          },
+                          "uniqueItems": true
+                        },
                         "customFieldAccess": {
                           "not": {}
                         }
@@ -189,6 +205,30 @@
                         "type": {
                           "type": "string",
                           "enum": ["team"]
+                        },
+                        "customFieldAccess": {
+                          "not": {}
+                        }
+                      },
+                      "required": ["name", "type"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "dataType": {
+                          "type": "string",
+                          "enum": ["None", "Account", "User", "Event"]
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": ["workflow"]
                         },
                         "customFieldAccess": {
                           "not": {}
@@ -481,6 +521,22 @@
                           "type": "string",
                           "enum": ["mapping"]
                         },
+                        "valueType": {
+                          "type": "string",
+                          "enum": ["workflow-stage"]
+                        },
+                        "workflowField": {
+                          "type": "string"
+                        },
+                        "keyOptions": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "\\S"
+                          },
+                          "uniqueItems": true
+                        },
                         "customFieldAccess": {
                           "not": {}
                         }
@@ -561,6 +617,30 @@
                         "type": {
                           "type": "string",
                           "enum": ["team"]
+                        },
+                        "customFieldAccess": {
+                          "not": {}
+                        }
+                      },
+                      "required": ["name", "type"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "dataType": {
+                          "type": "string",
+                          "enum": ["None", "Account", "User", "Event"]
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": ["workflow"]
                         },
                         "customFieldAccess": {
                           "not": {}
@@ -857,6 +937,22 @@
                           "type": "string",
                           "enum": ["mapping"]
                         },
+                        "valueType": {
+                          "type": "string",
+                          "enum": ["workflow-stage"]
+                        },
+                        "workflowField": {
+                          "type": "string"
+                        },
+                        "keyOptions": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "\\S"
+                          },
+                          "uniqueItems": true
+                        },
                         "customFieldAccess": {
                           "not": {}
                         }
@@ -937,6 +1033,30 @@
                         "type": {
                           "type": "string",
                           "enum": ["team"]
+                        },
+                        "customFieldAccess": {
+                          "not": {}
+                        }
+                      },
+                      "required": ["name", "type"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "dataType": {
+                          "type": "string",
+                          "enum": ["None", "Account", "User", "Event"]
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": ["workflow"]
                         },
                         "customFieldAccess": {
                           "not": {}

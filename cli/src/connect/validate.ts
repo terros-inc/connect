@@ -134,7 +134,8 @@ function addLocalIssues(
     const record = script !== null && typeof script === 'object' ? (script as Record<string, unknown>) : {}
     const expected =
       'expected' in issue && typeof issue.expected === 'string' ? article(issue.expected) : 'a valid value'
-    issues.set(key, formatIssue(manifestPath, index, record, path, expected, foundAt(record, path)))
+    const detail = issue.code === 'custom' || issue.code === 'invalid_format' ? issue.message : undefined
+    issues.set(key, formatIssue(manifestPath, index, record, path, expected, foundAt(record, path), detail))
   }
 }
 
@@ -173,10 +174,11 @@ function formatIssue(
   script: Record<string, unknown>,
   path: string,
   expected: string,
-  found: string
+  found: string,
+  detail?: string
 ): string {
   const name = typeof script.name === 'string' ? script.name : `script ${index + 1}`
-  return `${displayPath(manifestPath)} scripts[${index}] (${JSON.stringify(name)})${path}: expected ${expected}, got ${found}. ${example(path, expected)}`
+  return `${displayPath(manifestPath)} scripts[${index}] (${JSON.stringify(name)})${path}: expected ${expected}, got ${found}. ${detail ? `${detail}. ` : ''}${example(path, expected)}`
 }
 
 function displayPath(path: string): string {
