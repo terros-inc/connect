@@ -23,6 +23,7 @@ account: ask your company's Terros administrator if you don't have one.
 
 Claude (claude.ai, Cowork and Claude Code) and Cursor both connect to every area of Terros available to you through
 three tools that search, describe and call Terros operations. Changes are on by default, limited by your Terros role.
+For a read-only connection, use `https://mcp.terros.com/mcp?writes=disabled` as the MCP server address.
 
 ## Install
 
