@@ -18,6 +18,7 @@ export const ConfigFieldType = z.enum([
   'boolean',
   'select',
   'team',
+  'workflow',
   'workflow-stage',
   'user',
 ])
@@ -49,6 +50,9 @@ export const ConfigSchemaField = z.discriminatedUnion('type', [
   }),
   ConfigSchemaFieldBase.extend({
     type: ConfigFieldType.extract(['mapping']),
+    valueType: z.enum(['workflow-stage']).optional(),
+    workflowField: z.string().optional(),
+    keyOptions: SelectOptions.optional(),
     customFieldAccess: z.never().optional(),
   }),
   ConfigSchemaFieldBase.extend({
@@ -65,6 +69,10 @@ export const ConfigSchemaField = z.discriminatedUnion('type', [
     customFieldAccess: z.never().optional(),
   }),
   ConfigSchemaFieldBase.extend({
+    type: ConfigFieldType.extract(['workflow']),
+    customFieldAccess: z.never().optional(),
+  }),
+  ConfigSchemaFieldBase.extend({
     type: ConfigFieldType.extract(['workflow-stage']),
     customFieldAccess: z.never().optional(),
   }),
@@ -74,7 +82,31 @@ export const ConfigSchemaField = z.discriminatedUnion('type', [
   }),
 ])
 
-export const ConfigSchema = z.array(ConfigSchemaField)
+export const ConfigSchema = z.array(ConfigSchemaField).superRefine((fields, context) => {
+  fields.forEach((field, index) => {
+    if (field.type !== 'mapping') return
+
+    if ((field.valueType === undefined) !== (field.workflowField === undefined)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Mapping valueType and workflowField must be declared together',
+        path: [index, field.valueType === undefined ? 'valueType' : 'workflowField'],
+      })
+      return
+    }
+
+    if (
+      field.workflowField !== undefined &&
+      !fields.some((candidate) => candidate.name === field.workflowField && candidate.type === 'workflow')
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Mapping workflowField must name a workflow field in the same configSchema',
+        path: [index, 'workflowField'],
+      })
+    }
+  })
+})
 
 export const ScriptAuth = z.record(
   z.string(),

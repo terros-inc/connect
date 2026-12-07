@@ -4,6 +4,13 @@ Release notes for `@terros-inc/cli`. Each version's entry is its release notes.
 
 ## Unreleased
 
+## 3.3.0
+
+### New: workflow settings and workflow-stage mapping values
+
+Connect app manifests can declare a workflow picker and mappings whose values are stages of that workflow. Mappings
+can also suggest non-blank, unique keys while still allowing other keys.
+
 ### Fixed: generated help shows fields for merged object arrays
 
 Generated API command help now shows the shared and variant fields for array items defined as an object combined with

@@ -49,6 +49,7 @@ it('accepts boolean, select, and entity picker config fields', () => {
           { name: 'Enabled', type: 'boolean' },
           { name: 'Region', type: 'select', options: ['North', 'South'] },
           { name: 'Team', type: 'team' },
+          { name: 'Workflow', type: 'workflow' },
           { name: 'Stage', type: 'workflow-stage' },
           { name: 'Owner', type: 'user' },
         ],
@@ -59,6 +60,92 @@ it('accepts boolean, select, and entity picker config fields', () => {
   }
 
   expect(ConnectConfig.safeParse(manifest).success).toBe(true)
+})
+
+it('accepts workflow-stage mapping values and suggested keys', () => {
+  const result = parseConfigFields([
+    { name: 'Workflow', type: 'workflow' },
+    {
+      name: 'Result stages',
+      type: 'mapping',
+      valueType: 'workflow-stage',
+      workflowField: 'Workflow',
+      keyOptions: ['Set', 'Sale'],
+    },
+  ])
+
+  expect(result.success).toBe(true)
+})
+
+it.each([
+  {
+    name: 'workflow-stage values without suggested keys',
+    fields: [
+      { name: 'Workflow', type: 'workflow' },
+      {
+        name: 'Result stages',
+        type: 'mapping',
+        valueType: 'workflow-stage',
+        workflowField: 'Workflow',
+      },
+    ],
+  },
+  {
+    name: 'suggested keys without a workflow-stage value type',
+    fields: [{ name: 'Results', type: 'mapping', keyOptions: ['Set', 'Sale'] }],
+  },
+])('accepts $name', ({ fields }) => {
+  expect(parseConfigFields(fields).success).toBe(true)
+})
+
+it.each([
+  {
+    name: 'valueType without workflowField',
+    field: { name: 'Result stages', type: 'mapping', valueType: 'workflow-stage' },
+  },
+  {
+    name: 'workflowField without valueType',
+    field: { name: 'Result stages', type: 'mapping', workflowField: 'Workflow' },
+  },
+])('rejects a mapping with $name', ({ field }) => {
+  const result = parseConfigFields([{ name: 'Workflow', type: 'workflow' }, field])
+
+  expect(result.error?.issues).toContainEqual(
+    expect.objectContaining({ message: 'Mapping valueType and workflowField must be declared together' })
+  )
+})
+
+it.each([
+  { name: 'a missing field', fields: [] },
+  { name: 'a non-workflow field', fields: [{ name: 'Workflow', type: 'string' }] },
+])('rejects a workflowField naming $name', ({ fields }) => {
+  const result = parseConfigFields([
+    ...fields,
+    {
+      name: 'Result stages',
+      type: 'mapping',
+      valueType: 'workflow-stage',
+      workflowField: 'Workflow',
+    },
+  ])
+
+  expect(result.error?.issues).toContainEqual(
+    expect.objectContaining({ message: 'Mapping workflowField must name a workflow field in the same configSchema' })
+  )
+})
+
+it.each(['', '   ', '\t\n'])('rejects the blank mapping key option %j', (option) => {
+  const result = parseConfigField({ name: 'Result stages', type: 'mapping', keyOptions: ['Set', option] })
+
+  expect(result.error?.issues).toContainEqual(
+    expect.objectContaining({ message: 'Select options cannot be blank or whitespace-only' })
+  )
+})
+
+it('rejects duplicate mapping key options', () => {
+  const result = parseConfigField({ name: 'Result stages', type: 'mapping', keyOptions: ['Set', 'Sale', 'Set'] })
+
+  expect(result.error?.issues).toContainEqual(expect.objectContaining({ message: 'Select options must be unique' }))
 })
 
 it.each([
@@ -96,9 +183,13 @@ it('preserves exact, case-sensitive select option values', () => {
 })
 
 function parseConfigField(field: object): ReturnType<typeof ConnectConfig.safeParse> {
+  return parseConfigFields([field])
+}
+
+function parseConfigFields(fields: object[]): ReturnType<typeof ConnectConfig.safeParse> {
   const script = { name: 'Sync', entrypoint: 'src/sync.ts', type: 'scheduled', cron: '0 * * * ? *' }
   return ConnectConfig.safeParse({
     appId: 'App.example',
-    scripts: [{ ...script, configSchema: [field], authSchema: {}, permissions: [] }],
+    scripts: [{ ...script, configSchema: fields, authSchema: {}, permissions: [] }],
   })
 }

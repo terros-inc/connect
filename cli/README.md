@@ -329,6 +329,24 @@ The `terros connect` commands work on the Connect app in the current directory: 
 
 Point an editor at the `terros.json` schema the CLI ships with `"$schema": "./node_modules/@terros-inc/cli/configSchema.json"`.
 
+Config fields can be `string`, `number`, `boolean`, `select`, `mapping`, `team`, `workflow`, `workflow-stage`, or
+`user`. A `select` supplies non-blank, unique `options`. A `mapping` can supply non-blank, unique `keyOptions` as
+suggestions while still allowing other keys. To make its values stages of a chosen workflow, set
+`valueType: "workflow-stage"` and set `workflowField` to the name of a `workflow` field in the same script:
+
+```json
+[
+  { "name": "workflowId", "type": "workflow" },
+  {
+    "name": "resultStages",
+    "type": "mapping",
+    "valueType": "workflow-stage",
+    "workflowField": "workflowId",
+    "keyOptions": ["Set", "Sale"]
+  }
+]
+```
+
 ## Pick the Backend Environment (Terros Staff)
 
 Terros staff can point the CLI at another backend with `--env <name>` on any

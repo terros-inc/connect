@@ -82,6 +82,46 @@ describe.sequential('Connect script validation', () => {
     })
   })
 
+  it.each([
+    {
+      name: 'an invalid workflow reference',
+      configSchema: [
+        { name: 'Workflow', type: 'string' },
+        {
+          name: 'Result stages',
+          type: 'mapping',
+          valueType: 'workflow-stage',
+          workflowField: 'Workflow',
+        },
+      ],
+      message: 'Mapping workflowField must name a workflow field in the same configSchema',
+    },
+    {
+      name: 'a blank suggested key',
+      configSchema: [{ name: 'Result stages', type: 'mapping', keyOptions: ['Set', ' '] }],
+      message: 'Select options cannot be blank or whitespace-only',
+    },
+  ])('reports $name declaration rule in validation errors', async ({ configSchema, message }) => {
+    const directory = await integrationDirectory()
+    await writeManifest(directory, {
+      appId: 'App.example',
+      scripts: [
+        {
+          name: 'Example Sync',
+          entrypoint: 'src/outgoing.ts',
+          type: 'outgoing',
+          dataType: 'Account',
+          configSchema,
+          authSchema: {},
+          permissions: ['account:list'],
+        },
+      ],
+    })
+    vi.spyOn(process, 'cwd').mockReturnValue(directory)
+
+    await expect(validateConnectScripts({ schema: serverSchema })).rejects.toThrow(message)
+  })
+
   it('uses the CLI schema when the server schema is unavailable', async () => {
     const directory = await integrationDirectory()
     await writeManifest(directory, {
