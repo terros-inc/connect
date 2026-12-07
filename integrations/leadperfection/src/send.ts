@@ -58,17 +58,12 @@ export async function sendAccount(
     throw new IntegrationError('srs_id is required: the numeric LeadPerfection source sub ID for these leads')
   }
 
-  const stageId = account.workflowState?.stageId
-  if (!stageId || !stageIds.includes(stageId)) {
-    console.log(`Skipping account ${account.id}: stage ${stageId} is not a send stage`)
-    return
-  }
   if (account.externalLeadId) {
     console.log(`Skipping account ${account.id}: already sent as LeadPerfection lead ${account.externalLeadId}`)
     return
   }
 
-  // The webhook can be older than the account: a parallel delivery may have linked it since.
+  // The webhook can be older than the account, so current account state decides whether this delivery sends.
   const { account: stored } = await terros.account.get({ accountId: account.id })
   if (stored.externalLeadId) {
     console.log(`Skipping account ${account.id}: already sent as LeadPerfection lead ${stored.externalLeadId}`)
@@ -76,6 +71,11 @@ export async function sendAccount(
   }
   if (stored.accountSource === LEADPERFECTION_SOURCE) {
     console.log(`Skipping account ${account.id}: it came from LeadPerfection`)
+    return
+  }
+  const stageId = stored.workflowStageId
+  if (!stageId || !stageIds.includes(stageId)) {
+    console.log(`Skipping account ${account.id}: stage ${stageId} is not a send stage`)
     return
   }
 

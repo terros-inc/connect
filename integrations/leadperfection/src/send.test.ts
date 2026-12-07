@@ -1,4 +1,11 @@
-import { type AccountId, type AccountWebhookData, IntegrationError, PermanentError } from '@terros-inc/sdk'
+import {
+  type AccountData,
+  type AccountId,
+  type AccountWebhookData,
+  IntegrationError,
+  PermanentError,
+  type WorkflowStageId,
+} from '@terros-inc/sdk'
 import { fakeLeadPerfection, fakeTerros } from './fakeLeadPerfection.ts'
 import { sendAccount, type SendConfig } from './send.ts'
 
@@ -34,9 +41,13 @@ function account(overrides: Partial<AccountWebhookData> = {}): AccountWebhookDat
   }
 }
 
+function storedAccount(overrides: Partial<AccountData> = {}): Partial<AccountData> & Pick<AccountData, 'accountId'> {
+  return { accountId, appointmentDate, workflowStageId: 'S.leadSet', ...overrides }
+}
+
 async function send(data: AccountWebhookData, stored: object = {}, sendConfig = config) {
   const lp = fakeLeadPerfection()
-  const terros = fakeTerros([{ accountId, appointmentDate, ...stored }])
+  const terros = fakeTerros([storedAccount(stored)])
   await sendAccount(data, sendConfig, lp.client, terros.terros)
   return { lp, ...terros }
 }
@@ -139,7 +150,7 @@ describe('LeadPerfection Send', () => {
   })
 
   it.each([
-    ['a stage that does not send', account({ workflowState: { workflowId: 'WF.example', stageId: 'S.sit' } }), {}],
+    ['a stage that does not send', account(), { workflowStageId: 'S.sit' }],
     ['an account the webhook shows as sent', account({ externalLeadId: '2001' }), {}],
     ['an account another delivery already linked', account(), { externalLeadId: '2001' }],
     ['an account that came from LeadPerfection', account(), { accountSource: 'LeadPerfection' }],
@@ -151,11 +162,24 @@ describe('LeadPerfection Send', () => {
     expect(writes).toEqual([])
   })
 
+  it.each<[string, WorkflowStageId | undefined]>([
+    ['an empty stage', undefined],
+    ['an older stage', 'S.sit'],
+  ])('sends when the webhook has %s but the stored account is in a send stage', async (_, stageId) => {
+    const data = account({
+      workflowState: stageId ? { workflowId: 'WF.example', stageId } : undefined,
+    })
+
+    const { lp } = await send(data)
+
+    expect(lp.added).toHaveLength(1)
+  })
+
   // Two deliveries for one account, such as a stage change and an edit a second apart, both read no externalLeadId.
   // Without a claim only one of them can win, both called LeadAdd and LeadPerfection held two leads.
   it('adds one lead when two deliveries for an account overlap', async () => {
     const lp = fakeLeadPerfection()
-    const { terros, store } = fakeTerros([{ accountId, appointmentDate }])
+    const { terros, store } = fakeTerros([storedAccount()])
 
     await Promise.all([
       sendAccount(account(), config, lp.client, terros),
@@ -168,15 +192,12 @@ describe('LeadPerfection Send', () => {
 
   it('does not call LeadAdd when another delivery claimed the account after it was read', async () => {
     const lp = fakeLeadPerfection()
-    const { terros, store } = fakeTerros([
-      { accountId, appointmentDate, externalLeadId: 'pending:2026-11-18T15:00:00.000Z' },
-    ])
+    const { terros, store } = fakeTerros([storedAccount({ externalLeadId: 'pending:2026-11-18T15:00:00.000Z' })])
     const { account: accounts } = terros as { account: { get: (input: object) => Promise<object> } }
     let reads = 0
     const stale = {
       ...accounts,
-      get: async (input: object) =>
-        reads++ ? accounts.get(input) : { type: 'success', account: { accountId, appointmentDate } },
+      get: async (input: object) => (reads++ ? accounts.get(input) : { type: 'success', account: storedAccount() }),
     }
 
     await sendAccount(account(), config, lp.client, { account: stale } as never)
@@ -189,7 +210,7 @@ describe('LeadPerfection Send', () => {
   // redelivery skipped the account and it was never sent.
   it('sends the account when its claim was saved but the response was lost', async () => {
     const lp = fakeLeadPerfection()
-    const { terros, store } = fakeTerros([{ accountId, appointmentDate }])
+    const { terros, store } = fakeTerros([storedAccount()])
     const { account: accounts } = terros as { account: { update: (input: object) => Promise<object> } }
     let lost = false
     const lossy = {
@@ -217,7 +238,7 @@ describe('LeadPerfection Send', () => {
     ['a reply without the lead', { status: 200, body: [] }],
   ])('keeps the claim and stops for a person after %s on LeadAdd', async (_, failure) => {
     const lp = fakeLeadPerfection({ fail: { [leadAdd]: [failure] } })
-    const { terros, store } = fakeTerros([{ accountId, appointmentDate }])
+    const { terros, store } = fakeTerros([storedAccount()])
 
     const error = await sendAccount(account(), config, lp.client, terros).catch((caught: unknown) => caught)
 
@@ -237,7 +258,7 @@ describe('LeadPerfection Send', () => {
   ])('marks the account failed, once, when LeadPerfection %s the lead', async (_, failures, errorType, calls) => {
     vi.useFakeTimers()
     const lp = fakeLeadPerfection({ fail: { [leadAdd]: failures } })
-    const { terros, store } = fakeTerros([{ accountId, appointmentDate }])
+    const { terros, store } = fakeTerros([storedAccount()])
     const { account: accounts } = terros as { account: { update: (input: object) => Promise<object> } }
     const deliveries = [account()]
     const echoing = {
@@ -271,7 +292,7 @@ describe('LeadPerfection Send', () => {
   it('sends the account when a rate limit on LeadAdd clears within the run', async () => {
     vi.useFakeTimers()
     const lp = fakeLeadPerfection({ fail: { [leadAdd]: [{ status: 429, body: { Message: 'Too many requests' } }] } })
-    const { terros, store } = fakeTerros([{ accountId, appointmentDate }])
+    const { terros, store } = fakeTerros([storedAccount()])
 
     await Promise.all([sendAccount(account(), config, lp.client, terros), vi.runAllTimersAsync()])
     vi.useRealTimers()
@@ -284,7 +305,7 @@ describe('LeadPerfection Send', () => {
   // account was skipped as claimed by another delivery on every change, and never sent.
   it('stops for a person when an empty externalLeadId blocks the claim', async () => {
     const lp = fakeLeadPerfection()
-    const { terros } = fakeTerros([{ accountId, appointmentDate, externalLeadId: '' }])
+    const { terros } = fakeTerros([storedAccount({ externalLeadId: '' })])
 
     const error = await sendAccount(account(), config, lp.client, terros).catch((caught: unknown) => caught)
 
