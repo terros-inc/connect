@@ -1,4 +1,4 @@
-import type { AccountData, AccountId } from '@terros-inc/sdk'
+import type { AccountData, AccountId, CalendarEventDataWithDetails, CalendarEventListInput } from '@terros-inc/sdk'
 import { LeadPerfectionClient, type LeadPerfectionSecrets } from './leadperfection.ts'
 
 export type FakeCall = { url: string; form: Record<string, string>; contentType?: string; authorization?: string }
@@ -121,8 +121,10 @@ type FakeAccount = Partial<AccountData> & { accountId: AccountId }
 
 // An in-memory Terros account API: get, update (null clears a field, and onlyIfNoExternalLeadId fails with Conflict
 // like the API's conditional save), match (accountId, then externalLeadId, then sourceId), list by ZIP code and
-// upsert with a stage ID as workflowTarget. Writes are recorded, failed ones included.
-export function fakeTerros(accounts: FakeAccount[] = []) {
+// upsert with a stage ID as workflowTarget. Writes are recorded, failed ones included. Calendar events are listed like
+// the API lists them: removed ones are gone, and only a list for the install's company (from company/get) holds other
+// users' events.
+export function fakeTerros(accounts: FakeAccount[] = [], events: CalendarEventDataWithDetails[] = []) {
   const store = new Map(accounts.map((account) => [account.accountId, { ...account }]))
   const writes: { route: string; input: unknown }[] = []
   let created = 0
@@ -179,5 +181,21 @@ export function fakeTerros(accounts: FakeAccount[] = []) {
       return { type: 'success', account }
     },
   }
-  return { terros: { account } as never, store, writes }
+  const companyId = 'C.example'
+  const company = { get: async () => ({ type: 'success', company: { companyId } }) }
+  const calendar = {
+    event: {
+      list: async (input: CalendarEventListInput) => ({
+        type: 'success',
+        events: events.filter(
+          (event) =>
+            input.companyId === companyId &&
+            (!input.eventType || event.eventType === input.eventType) &&
+            (input.startTime === undefined || event.eventDate >= input.startTime) &&
+            (input.endTime === undefined || event.eventDate <= input.endTime)
+        ),
+      }),
+    },
+  }
+  return { terros: { account, company, calendar } as never, store, writes, events }
 }

@@ -1,4 +1,10 @@
-import { type AccountId, type AccountWebhookData, IntegrationError, PermanentError } from '@terros-inc/sdk'
+import {
+  type AccountId,
+  type AccountWebhookData,
+  type CalendarEventDataWithDetails,
+  IntegrationError,
+  PermanentError,
+} from '@terros-inc/sdk'
 import { fakeLeadPerfection, fakeTerros } from './fakeLeadPerfection.ts'
 import { sendAccount, type SendConfig } from './send.ts'
 
@@ -39,6 +45,28 @@ async function send(data: AccountWebhookData, stored: object = {}, sendConfig = 
   const terros = fakeTerros([{ accountId, appointmentDate, ...stored }])
   await sendAccount(data, sendConfig, lp.client, terros.terros)
   return { lp, ...terros }
+}
+
+// A Consultation as calendar/event/list returns it, for a booking made on the Terros calendar.
+function consultation(overrides: Partial<CalendarEventDataWithDetails> = {}): CalendarEventDataWithDetails {
+  return {
+    eventId: 'Event.example1',
+    eventType: 'Consultation',
+    title: 'Consultation',
+    // 2026-12-02 15:00 UTC is 10:00 AM in New York.
+    eventDate: Date.parse('2026-12-02T15:00:00Z'),
+    duration: 60,
+    accountId,
+    ownerId: 'U.example',
+    createdAt: Date.parse('2026-12-01T17:59:58Z'),
+    createdBy: 'U.example',
+    updatedAt: Date.parse('2026-12-01T17:59:58Z'),
+    updatedBy: 'U.example',
+    canDelete: true,
+    resident: { firstName: 'Pat', lastName: 'Example' },
+    owner: { userId: 'U.example', firstName: 'Sam', lastName: 'Setter' },
+    ...overrides,
+  } as CalendarEventDataWithDetails
 }
 
 const leadAdd = '/api/Leads/LeadAdd'
@@ -136,6 +164,78 @@ describe('LeadPerfection Send', () => {
     const noZone = await send(account({ owner: { ...account().owner!, timeZone: undefined } }))
     expect(noZone.lp.added[0]).not.toHaveProperty('apptdate')
     expect(noZone.lp.added[0]).not.toHaveProperty('appttime')
+  })
+
+  // A booking on the Terros calendar saves an event and leaves appointmentDate empty, so reading only appointmentDate
+  // sent calendar-booked leads with no appointment.
+  describe('appointment', () => {
+    const now = Date.parse('2026-12-01T18:00:00Z')
+    beforeEach(() => vi.useFakeTimers({ now }))
+    afterEach(() => vi.useRealTimers())
+
+    async function sendWith(
+      events: CalendarEventDataWithDetails[],
+      stored: object = { appointmentDate: undefined },
+      sendConfig = config
+    ) {
+      const lp = fakeLeadPerfection()
+      const terros = fakeTerros([{ accountId, ...stored }], events)
+      await Promise.all([sendAccount(account(), sendConfig, lp.client, terros.terros), vi.runAllTimersAsync()])
+      return { lp, ...terros }
+    }
+
+    it("sends the account's next Consultation in the install's zone, over appointmentDate", async () => {
+      const { lp } = await sendWith(
+        [
+          consultation({ eventId: 'Event.example2', eventDate: Date.parse('2026-12-09T15:00:00Z') }),
+          consultation(),
+          consultation({ eventId: 'Event.example3', eventDate: now - 2 * 60 * 60 * 1000 }),
+          consultation({ eventId: 'Event.example4', accountId: 'Account.example2' as AccountId, eventDate: now }),
+        ],
+        { appointmentDate },
+        { ...config, timeZone: 'America/Chicago' }
+      )
+
+      expect(lp.added).toHaveLength(1)
+      expect(lp.added[0]).toMatchObject({ apptdate: '12/02/2026', appttime: '09:00AM' })
+    })
+
+    // The stage change can reach Send before the separately saved booking does.
+    it('sends a Consultation saved during the pause after the first look', async () => {
+      const lp = fakeLeadPerfection()
+      const { terros, events } = fakeTerros([{ accountId }])
+      setTimeout(() => events.push(consultation()), 2_000)
+
+      await Promise.all([sendAccount(account(), config, lp.client, terros), vi.runAllTimersAsync()])
+
+      expect(lp.added).toHaveLength(1)
+      expect(lp.added[0]).toMatchObject({ apptdate: '12/02/2026', appttime: '10:00AM' })
+    })
+
+    it('sends the account once without an appointment when it has none after the pause', async () => {
+      const { lp, writes } = await sendWith([])
+
+      expect(lp.added).toHaveLength(1)
+      expect(lp.added[0]).not.toHaveProperty('apptdate')
+      expect(lp.added[0]).not.toHaveProperty('appttime')
+      expect(writes).toHaveLength(2)
+    })
+
+    // An install that has not granted event:read yet must still send its leads.
+    it('sends appointmentDate when the event lookup fails', async () => {
+      const lp = fakeLeadPerfection()
+      const { terros } = fakeTerros([{ accountId, appointmentDate }], [consultation()])
+      const denied = Object.assign(new Error('event:read required'), { code: 'PermissionDenied' })
+      const { account: accounts, company } = terros as { account: object; company: object }
+      const calendar = { event: { list: async () => Promise.reject(denied) } }
+      const log = vi.spyOn(console, 'log')
+
+      await sendAccount(account(), config, lp.client, { account: accounts, company, calendar } as never)
+
+      expect(lp.added).toHaveLength(1)
+      expect(lp.added[0]).toMatchObject({ apptdate: '12/01/2026', appttime: '02:30PM' })
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('event:read required'))
+    })
   })
 
   it.each([
