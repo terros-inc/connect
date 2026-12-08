@@ -10,7 +10,7 @@
     {
       "name": "terros",
       "source": "./plugins/terros",
-      "description": "Search your Terros accounts, appointments, tasks and teams from Cursor."
+      "description": "Search and update your Terros accounts, appointments and tasks, and look up your teams, from Cursor, within what your Terros role allows."
     }
   ]
 }
