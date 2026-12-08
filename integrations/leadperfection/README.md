@@ -58,11 +58,15 @@ An account in one of `sendStageIds` with no `externalLeadId` becomes one LeadPer
 | `phone`, `email`             | Resident's phone and email                                                                  |
 | `user1`, `user2`             | Owner's (setter's) and closer's email                                                       |
 | `notes`                      | Account note                                                                                |
-| `apptdate`, `appttime`       | The account's appointment, both or neither, in the configured or owner's time zone          |
+| `apptdate`, `appttime`       | [Appointment](#appointment), both or neither, in the configured or owner's time zone        |
 | `lognumber`                  | Terros account ID, which Sync uses to find the account again                                |
 | `pro_id`                     | Owner's Terros external user ID, when it is a number (the rep's LeadPerfection employee ID) |
 | `productID`                  | The account's `productCustomFieldId` value mapped through `productCodes`, else `productID`  |
 | `sender`, `srs_id`, `brn_id` | Install config                                                                              |
+
+### Appointment
+
+Send takes the appointment from the account's next Consultation on the Terros calendar (the earliest one from an hour ago through 60 days ahead), else from the account's `appointmentDate`. A booking and the stage change are saved separately, so when Send finds neither it looks once more after 8 seconds, then sends the lead with or without an appointment. Reading the calendar needs Send's `company:read` and `event:read` permissions: an install that has not granted them yet, or any other failed calendar read, logs why and sends `appointmentDate`.
 
 Once an account has an `externalLeadId`, Send skips it. Sync sets one on every account it links to or creates from a LeadPerfection customer (the customer's inbound lead ID, or `leadperfection:` and the customer ID when it has none), so Sync moving an account into a send stage does not send it back. Changes after the first send are not sent.
 
@@ -95,4 +99,4 @@ LeadPerfection allows 60 API calls a minute, and a script run has a minute. One 
 
 ## Not covered yet
 
-- Changes to an account after it is sent, such as a new appointment time (`SetAppointment`, `UpdateCustomer`).
+- Changes to an account after it is sent, such as a Consultation booked or moved later (`SetAppointment`, `UpdateCustomer`). Send reads the appointment once, when it sends the lead.

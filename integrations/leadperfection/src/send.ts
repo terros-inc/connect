@@ -49,7 +49,7 @@ export async function sendAccount(
   account: AccountWebhookData,
   config: SendConfig,
   leadPerfection: Pick<LeadPerfectionClient, 'leadAdd'>,
-  terros: Pick<TerrosClient, 'account'>
+  terros: Pick<TerrosClient, 'account' | 'calendar' | 'company'>
 ): Promise<void> {
   const stageIds = splitList(config.sendStageIds)
   if (stageIds.length === 0) throw new IntegrationError('sendStageIds is required: the Terros stage IDs that send')
@@ -79,11 +79,13 @@ export async function sendAccount(
     return
   }
 
-  const lead = toLeadAdd(account, stored, config, srsId)
-  if (!lead) {
+  const details = toLeadAdd(account, stored, config, srsId)
+  if (!details) {
     console.log(`Skipping account ${account.id}: the resident needs a first and last name for LeadPerfection`)
     return
   }
+  const appointmentDate = await findAppointment(terros, account.id, stored.appointmentDate)
+  const lead = { ...details, ...toAppointment(appointmentDate, text(config.timeZone) ?? account.owner?.timeZone) }
 
   const claim = `${PENDING_PREFIX}${new Date().toISOString()}/${randomUUID().slice(0, 8)}`
   if (!(await claimAccount(terros, account.id, claim))) {
@@ -129,6 +131,56 @@ export async function sendAccount(
     `LeadPerfection lead ${leadId} was created for account ${account.id}, but saving it as the account ` +
       `externalLeadId failed. Replace ${claim} with ${leadId} by hand.`
   )
+}
+
+// Clients save a calendar booking and the stage change in separate requests, so the booking can land just after the
+// delivery. One look again, before the claim, sends it without risking a second LeadAdd and leaves LeadAdd room in the
+// script's minute.
+const APPOINTMENT_RETRY_MS = 8_000
+const HOUR_MS = 60 * 60 * 1000
+const APPOINTMENT_WINDOW_MS = 60 * 24 * HOUR_MS
+
+async function findAppointment(
+  terros: Pick<TerrosClient, 'account' | 'calendar' | 'company'>,
+  accountId: AccountWebhookData['id'],
+  appointmentDate: number | undefined
+): Promise<number | undefined> {
+  const found = (await findConsultation(terros, accountId)) ?? appointmentDate
+  if (found) return found
+  console.log(`Account ${accountId} has no appointment yet: looking again in ${APPOINTMENT_RETRY_MS / 1000} seconds`)
+  await new Promise((resolve) => setTimeout(resolve, APPOINTMENT_RETRY_MS))
+  const { account: stored } = await terros.account.get({ accountId })
+  return (await findConsultation(terros, accountId)) ?? stored.appointmentDate
+}
+
+// Booking on the Terros calendar saves a Consultation event and leaves the account's appointmentDate empty, so the
+// account's next Consultation is its appointment. The list has no account filter, and without a companyId it holds
+// only the caller's own events. A lookup that fails, such as on an install without event:read, must not stop the send.
+async function findConsultation(
+  terros: Pick<TerrosClient, 'calendar' | 'company'>,
+  accountId: AccountWebhookData['id']
+): Promise<number | undefined> {
+  const now = Date.now()
+  const from = now - HOUR_MS
+  try {
+    const { company } = await terros.company.get({})
+    const { events } = await terros.calendar.event.list({
+      companyId: company.companyId,
+      startTime: from,
+      endTime: now + APPOINTMENT_WINDOW_MS,
+      eventType: 'Consultation',
+    })
+    const dates = events
+      .filter((event) => event.accountId === accountId && event.eventType === 'Consultation' && event.eventDate >= from)
+      .map((event) => event.eventDate)
+    return dates.length ? Math.min(...dates) : undefined
+  } catch (error) {
+    console.log(
+      `Could not read account ${accountId}'s calendar events, so Send falls back to its appointmentDate: ` +
+        (error instanceof Error ? error.message : String(error))
+    )
+    return undefined
+  }
 }
 
 // Marks an account a delivery has claimed but not yet sent. Every other delivery sees an externalLeadId and skips it.
@@ -206,7 +258,7 @@ async function updateAfterClaim(
 
 export function toLeadAdd(
   account: AccountWebhookData,
-  stored: Pick<AccountData, 'appointmentDate' | 'customFields'>,
+  stored: Pick<AccountData, 'customFields'>,
   config: SendConfig,
   srsId: number
 ): LeadAddRequest | undefined {
@@ -236,7 +288,6 @@ export function toLeadAdd(
     srs_id: srsId,
     productID: toProductId(account, stored, config),
     brn_id: text(config.brn_id),
-    ...toAppointment(stored.appointmentDate, text(config.timeZone) ?? account.owner?.timeZone),
   }
 }
 

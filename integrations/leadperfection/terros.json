@@ -50,7 +50,7 @@
         {
           "name": "timeZone",
           "type": "string",
-          "description": "Optional. IANA time zone, such as America/Chicago, of the appointment date and time sent. Blank uses the account owner's time zone; with neither, no appointment is sent."
+          "description": "Optional. IANA time zone, such as America/Chicago, of the appointment date and time sent (the account's next Consultation, else its appointmentDate). Blank uses the account owner's time zone; with neither, no appointment is sent."
         }
       ],
       "authSchema": {
@@ -60,7 +60,7 @@
         "username": "LeadPerfection API user created by your LeadPerfection security admin.",
         "password": "Password of that LeadPerfection API user."
       },
-      "permissions": ["account:list", "account:save"],
+      "permissions": ["account:list", "account:save", "company:read", "event:read"],
       "slug": "leadperfection-send"
     },
     {
