@@ -12,7 +12,8 @@
       "configSchema": [
         {
           "name": "recordType",
-          "type": "string",
+          "type": "select",
+          "options": ["contact", "job"],
           "description": "Required, no default. 'contact' creates an AccuLynx contact; 'job' creates a contact and a job for it. The new ID is saved as the account's externalLeadId and the account is not sent again unless syncUpdates is on."
         },
         {
@@ -42,8 +43,9 @@
         },
         {
           "name": "addressCountry",
-          "type": "string",
-          "description": "Optional fallback two-letter country code (such as US or CA) for job addresses. Account webhooks historically omitted country; Send now uses the webhook country when present and this setting when it is missing. Without either, jobs are created with no address."
+          "type": "select",
+          "options": ["US", "CA"],
+          "description": "Optional fallback country (US or CA) for job addresses. Account webhooks historically omitted country; Send now uses the webhook country when present and this setting when it is missing. Without either, jobs are created with no address."
         },
         {
           "name": "testMode",
@@ -52,8 +54,8 @@
         },
         {
           "name": "syncUpdates",
-          "type": "string",
-          "description": "Off by default. Type true, yes, on, or 1 to sync later changes to an account that is already linked. Blank, false, no, off, 0, or unrecognized text is off. Requires syncStateFieldId."
+          "type": "boolean",
+          "description": "Off by default. Turn on to sync later changes to an account that is already linked. Requires syncStateFieldId."
         },
         {
           "name": "syncStateFieldId",
@@ -76,12 +78,13 @@
       "configSchema": [
         {
           "name": "workflowId",
-          "type": "string",
-          "description": "Required. Terros workflow ID (WF.*) whose stage is set from the AccuLynx milestone and current status"
+          "type": "workflow",
+          "description": "Required. Terros workflow whose stage is set from the AccuLynx milestone and current status"
         },
         {
           "name": "requestType",
-          "type": "string",
+          "type": "select",
+          "options": ["update", "upsert"],
           "description": "Required, no default. 'update' (recommended) moves only accounts linked to the job by AccuLynx Send; 'upsert' also creates an account for a job started in AccuLynx."
         },
         {
