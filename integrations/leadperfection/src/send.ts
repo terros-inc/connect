@@ -3,10 +3,12 @@ import {
   type AccountData,
   type AccountWebhook,
   type AccountWebhookData,
+  type CalendarEventDataWithDetails,
   type CustomFieldId,
   IntegrationError,
   PermanentError,
   type TerrosClient,
+  type TinyUser,
   wrapConnectHandler,
 } from '@terros-inc/sdk'
 import { DateTime } from 'luxon'
@@ -84,8 +86,12 @@ export async function sendAccount(
     console.log(`Skipping account ${account.id}: the resident needs a first and last name for LeadPerfection`)
     return
   }
-  const appointmentDate = await findAppointment(terros, account.id, stored.appointmentDate)
-  const lead = { ...details, ...toAppointment(appointmentDate, text(config.timeZone) ?? account.owner?.timeZone) }
+  const appointment = await findAppointment(terros, account.id, stored.appointmentDate)
+  const lead = {
+    ...details,
+    ...toAppointment(appointment.date, text(config.timeZone) ?? account.owner?.timeZone),
+    pro_id: toProId(appointment.booker, account.owner),
+  }
 
   const claim = `${PENDING_PREFIX}${new Date().toISOString()}/${randomUUID().slice(0, 8)}`
   if (!(await claimAccount(terros, account.id, claim))) {
@@ -140,26 +146,31 @@ const APPOINTMENT_RETRY_MS = 8_000
 const HOUR_MS = 60 * 60 * 1000
 const APPOINTMENT_WINDOW_MS = 60 * 24 * HOUR_MS
 
+type Appointment = { date?: number; booker?: Pick<TinyUser, 'clientUserId'> }
+
 async function findAppointment(
   terros: Pick<TerrosClient, 'account' | 'calendar' | 'company'>,
   accountId: AccountWebhookData['id'],
   appointmentDate: number | undefined
-): Promise<number | undefined> {
-  const found = (await findConsultation(terros, accountId)) ?? appointmentDate
-  if (found) return found
+): Promise<Appointment> {
+  const found = await findConsultation(terros, accountId)
+  if (found) return { date: found.eventDate, booker: found.owner }
+  if (appointmentDate) return { date: appointmentDate }
   console.log(`Account ${accountId} has no appointment yet: looking again in ${APPOINTMENT_RETRY_MS / 1000} seconds`)
   await new Promise((resolve) => setTimeout(resolve, APPOINTMENT_RETRY_MS))
   const { account: stored } = await terros.account.get({ accountId })
-  return (await findConsultation(terros, accountId)) ?? stored.appointmentDate
+  const later = await findConsultation(terros, accountId)
+  return later ? { date: later.eventDate, booker: later.owner } : { date: stored.appointmentDate }
 }
 
 // Booking on the Terros calendar saves a Consultation event and leaves the account's appointmentDate empty, so the
 // account's next Consultation is its appointment. The list has no account filter, and without a companyId it holds
 // only the caller's own events. A lookup that fails, such as on an install without event:read, must not stop the send.
+// The event's owner is the user who booked it, listed with their external user ID.
 async function findConsultation(
   terros: Pick<TerrosClient, 'calendar' | 'company'>,
   accountId: AccountWebhookData['id']
-): Promise<number | undefined> {
+): Promise<CalendarEventDataWithDetails | undefined> {
   const now = Date.now()
   const from = now - HOUR_MS
   try {
@@ -170,10 +181,9 @@ async function findConsultation(
       endTime: now + APPOINTMENT_WINDOW_MS,
       eventType: 'Consultation',
     })
-    const dates = events
+    return events
       .filter((event) => event.accountId === accountId && event.eventType === 'Consultation' && event.eventDate >= from)
-      .map((event) => event.eventDate)
-    return dates.length ? Math.min(...dates) : undefined
+      .sort((a, b) => a.eventDate - b.eventDate)[0]
   } catch (error) {
     console.log(
       `Could not read account ${accountId}'s calendar events, so Send falls back to its appointmentDate: ` +
@@ -268,7 +278,6 @@ export function toLeadAdd(
   if (!firstname || !lastname) return undefined
 
   const address = account.address
-  const clientUserId = account.owner?.clientUserId?.trim()
   return {
     firstname,
     lastname,
@@ -282,8 +291,6 @@ export function toLeadAdd(
     user2: account.closer?.email,
     notes: account.note,
     lognumber: account.id,
-    // pro_id is a LeadPerfection employee ID; a Terros external user ID that is not one is left out.
-    pro_id: clientUserId && /^\d+$/.test(clientUserId) ? Number(clientUserId) : undefined,
     sender: text(config.sender),
     srs_id: srsId,
     productID: toProductId(account, stored, config),
@@ -320,6 +327,13 @@ export function toZip(value: string | undefined): string | undefined {
   const zip = value?.trim()
   if (!zip) return undefined
   return /^\d{5}/.test(zip) ? zip.slice(0, 5) : zip.toUpperCase().slice(0, 7)
+}
+
+// pro_id is the LeadPerfection employee ID of the lead's promoter: the user who booked the appointment, else the
+// account owner. Customers set it as the user's Terros external user ID, and one that is not a number is not an ID.
+function toProId(...users: (Pick<TinyUser, 'clientUserId'> | undefined)[]): number | undefined {
+  const id = users.map((user) => user?.clientUserId?.trim()).find((value) => value && /^\d+$/.test(value))
+  return id ? Number(id) : undefined
 }
 
 // LeadPerfection wants both appointment fields or neither, as local wall-clock time.
