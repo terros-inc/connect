@@ -50,23 +50,23 @@ When a call is refused for a missing permission, the run fails with a message na
 
 An account in one of `sendStageIds` with no `externalLeadId` becomes one LeadPerfection lead (`LeadAdd`):
 
-| LeadPerfection               | Terros                                                                                      |
-| ---------------------------- | ------------------------------------------------------------------------------------------- |
-| `firstname`, `lastname`      | Resident's first and last name. An account missing either is skipped.                       |
-| `address1`, `city`           | Address line 1 (up to 40 characters) and city, in title case                                |
-| `state`, `zip`               | Two-letter state; 5-digit ZIP, or a Canadian postal code up to 7 characters                 |
-| `phone`, `email`             | Resident's phone and email                                                                  |
-| `user1`, `user2`             | Owner's (setter's) and closer's email                                                       |
-| `notes`                      | Account note                                                                                |
-| `apptdate`, `appttime`       | [Appointment](#appointment), both or neither, in the configured or owner's time zone        |
-| `lognumber`                  | Terros account ID, which Sync uses to find the account again                                |
-| `pro_id`                     | Owner's Terros external user ID, when it is a number (the rep's LeadPerfection employee ID) |
-| `productID`                  | The account's `productCustomFieldId` value mapped through `productCodes`, else `productID`  |
-| `sender`, `srs_id`, `brn_id` | Install config                                                                              |
+| LeadPerfection               | Terros                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------------------------ |
+| `firstname`, `lastname`      | Resident's first and last name. An account missing either is skipped.                      |
+| `address1`, `city`           | Address line 1 (up to 40 characters) and city, in title case                               |
+| `state`, `zip`               | Two-letter state; 5-digit ZIP, or a Canadian postal code up to 7 characters                |
+| `phone`, `email`             | Resident's phone and email                                                                 |
+| `user1`, `user2`             | Owner's (setter's) and closer's email                                                      |
+| `notes`                      | Account note                                                                               |
+| `apptdate`, `appttime`       | [Appointment](#appointment), both or neither, in the configured or owner's time zone       |
+| `lognumber`                  | Terros account ID, which Sync uses to find the account again                               |
+| `pro_id`                     | Booker's, else owner's, numeric Terros external user ID: their LeadPerfection employee ID  |
+| `productID`                  | The account's `productCustomFieldId` value mapped through `productCodes`, else `productID` |
+| `sender`, `srs_id`, `brn_id` | Install config                                                                             |
 
 ### Appointment
 
-Send takes the appointment from the account's next Consultation on the Terros calendar (the earliest one from an hour ago through 60 days ahead), else from the account's `appointmentDate`. A booking and the stage change are saved separately, so when Send finds neither it looks once more after 8 seconds, then sends the lead with or without an appointment. Reading the calendar needs Send's `company:read` and `event:read` permissions: an install that has not granted them yet, or any other failed calendar read, logs why and sends `appointmentDate`.
+Send takes the appointment from the account's next Consultation on the Terros calendar (the earliest one from an hour ago through 60 days ahead), else from the account's `appointmentDate`. The user who booked that Consultation (its owner) is the lead's promoter, `pro_id`, when their external user ID is a number; otherwise, or with no Consultation, the account owner's is sent, and with neither none is. A booking and the stage change are saved separately, so when Send finds neither it looks once more after 8 seconds, then sends the lead with or without an appointment. Reading the calendar needs Send's `company:read` and `event:read` permissions: an install that has not granted them yet, or any other failed calendar read, logs why and sends `appointmentDate`.
 
 Once an account has an `externalLeadId`, Send skips it. Sync sets one on every account it links to or creates from a LeadPerfection customer (the customer's inbound lead ID, or `leadperfection:` and the customer ID when it has none), so Sync moving an account into a send stage does not send it back. Changes after the first send are not sent.
 

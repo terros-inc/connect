@@ -64,7 +64,13 @@ function consultation(overrides: Partial<CalendarEventDataWithDetails> = {}): Ca
     updatedBy: 'U.example',
     canDelete: true,
     resident: { firstName: 'Pat', lastName: 'Example' },
-    owner: { userId: 'U.example', firstName: 'Sam', lastName: 'Setter' },
+    owner: {
+      userId: 'U.example',
+      firstName: 'Sam',
+      lastName: 'Setter',
+      email: 'setter@example.test',
+      clientUserId: '478',
+    },
     ...overrides,
   } as CalendarEventDataWithDetails
 }
@@ -198,6 +204,37 @@ describe('LeadPerfection Send', () => {
 
       expect(lp.added).toHaveLength(1)
       expect(lp.added[0]).toMatchObject({ apptdate: '12/02/2026', appttime: '09:00AM' })
+    })
+
+    // LeadPerfection shows pro_id as the lead's promoter, who is whoever booked the appointment; the account owner
+    // can be someone else. Sending the owner then credited the wrong rep, and a non-numeric ID is not an employee ID.
+    it.each([
+      ['the booker over the owner', { clientUserId: '123' }, '478', '123'],
+      ["the owner's when the booker has no external user ID", {}, '478', '478'],
+      ["the owner's when the booker's is not a number", { clientUserId: 'rep-9' }, '478', '478'],
+      ['none when neither is a number', { clientUserId: 'rep-9' }, 'rep-7', undefined],
+    ])('sends %s as pro_id', async (_, booker, ownerId, proId) => {
+      const owner = { ...account().owner!, clientUserId: ownerId }
+      const lp = fakeLeadPerfection()
+      const { terros } = fakeTerros(
+        [{ accountId }],
+        [
+          consultation({
+            ownerId: 'U.example3',
+            owner: {
+              userId: 'U.example3',
+              firstName: 'Bo',
+              lastName: 'Booker',
+              email: 'booker@example.test',
+              ...booker,
+            },
+          }),
+        ]
+      )
+
+      await sendAccount(account({ owner }), config, lp.client, terros)
+
+      expect(lp.added[0]?.pro_id).toBe(proId)
     })
 
     // The stage change can reach Send before the separately saved booking does.
