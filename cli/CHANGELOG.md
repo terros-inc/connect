@@ -4,6 +4,11 @@ Release notes for `@terros-inc/cli`. Each version's entry is its release notes.
 
 ## Unreleased
 
+### New: program enrollment rows identify archived users
+
+`terros program user list` now adds an `archived` boolean to every enrollment,
+using the user archive state already returned by the API.
+
 ## 3.3.0
 
 ### New: workflow settings and workflow-stage mapping values

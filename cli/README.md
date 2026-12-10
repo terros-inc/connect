@@ -205,6 +205,9 @@ terros <command> [<subcommand> ...] help
 command. Help and `--version` make no network calls; help uses a matching cached
 schema when available, or the cached or bundled public schema otherwise.
 
+`terros program user list` adds `archived` to every returned enrollment. It is
+`true` when the enrollment's user is archived and `false` otherwise.
+
 Use `--depth` with `help` to show additional nested object type detail. The
 default depth is one layer. It only changes help output: running a command with
 `--depth` fails with an unknown parameter error.

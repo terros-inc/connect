@@ -30,7 +30,7 @@ import {
   matchCommand,
   type CommandLevel,
 } from './commandTree'
-import { formatOutput } from './formatOutput'
+import { formatOutput, withEndpointOutputFields } from './formatOutput'
 import { companyScopeHint, impersonationFlagMessage } from './impersonation'
 import { INPUT_FILE_FLAG, readInputFile } from './inputFile'
 import {
@@ -264,7 +264,7 @@ async function run(argv: string[]): Promise<void> {
     return
   }
   if (upload) await uploadToResponse(response, upload)
-  console.log(formatOutput(withoutUploadUrls(response)))
+  console.log(formatOutput(withEndpointOutputFields(endpoint.path, withoutUploadUrls(response))))
   if (upload) console.error(`Uploaded ${upload.path} to ${upload.field}`)
   const hint = await companyScopeHint({ response })
   if (hint !== undefined) console.error(hint)

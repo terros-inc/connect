@@ -1,5 +1,5 @@
 import { Settings } from 'luxon'
-import { formatOutput } from './formatOutput'
+import { formatOutput, withEndpointOutputFields } from './formatOutput'
 
 const originalZone = Settings.defaultZone
 beforeEach(() => {
@@ -53,4 +53,30 @@ it('prints an explicit offset and zone even for UTC and fractional-hour zones', 
     iso: '2026-01-01T05:30:00.000+05:30',
     timeZone: 'Asia/Kolkata',
   })
+})
+
+it('exposes the archived state already returned with each program enrollment user', () => {
+  const response = {
+    type: 'success',
+    users: [
+      { userId: 'U.active', user: { userId: 'U.active' } },
+      { userId: 'U.archived', user: { userId: 'U.archived', isDeleted: true } },
+    ],
+    total: 2,
+  }
+
+  expect(withEndpointOutputFields('/program/user/list', response)).toEqual({
+    ...response,
+    users: [
+      { ...response.users[0], archived: false },
+      { ...response.users[1], archived: true },
+    ],
+  })
+  expect(response.users[0]).not.toHaveProperty('archived')
+})
+
+it('leaves other endpoint output and a future server-owned archived field unchanged', () => {
+  const response = { users: [{ user: { isDeleted: true }, archived: false }] }
+  expect(withEndpointOutputFields('/program/user/list', response)).toEqual(response)
+  expect(withEndpointOutputFields('/user/list', response)).toBe(response)
 })
