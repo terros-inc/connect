@@ -44,6 +44,16 @@ A failed call throws. When the API answers with an error, the thrown error's `na
 
 Constructor options: `apiKey`, `authType` (`ApiKey`, the default, or `ConnectKey`), `baseUrl` and `impersonateUserId`. With no `apiKey`, the client uses the key from the environment (below), then the CLI's saved sign-in.
 
+`client.user.list` returns one page of users. Pass its `cursor` to the next call with the same filters until the
+response has no cursor; `truncated` only says that the current page contains fewer users than `total`:
+
+```ts
+let page = await client.user.list({ showArchived: 'all', size: 1000 })
+while (page.cursor) {
+  page = await client.user.list({ showArchived: 'all', size: 1000, cursor: page.cursor })
+}
+```
+
 ## Backend Host and Keys
 
 The client picks its host from `TERROS_ENV` (or `TERROS_API_ENDPOINT`), defaulting to `https://api.terros.com`; a `baseUrl` overrides both. It accepts a `baseUrl` only on `https://api.terros.com`, `https://api.<stage>.terros.com` or `http://localhost[:port]`, with no path prefix, port (except on localhost), credentials or query. Anything else throws when the client is constructed, so a key is never sent to another host. When no key is passed, production reads `TERROS_API_KEY` and any other environment reads `TERROS_API_KEY_STAGE_<NAME>` (name upper-cased, hyphens as underscores; `TERROS_API_KEY_PORT_<port>` for localhost).

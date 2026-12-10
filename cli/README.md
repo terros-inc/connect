@@ -271,6 +271,37 @@ Raw values stay unchanged; existing `<field>Local` fields are preserved.
 Only valid integer timestamps are annotated; strings and nulls stay unchanged.
 Date inputs are unchanged.
 
+### Program enrollments and user-list paging
+
+Program enrollment rows include `archived`. Use `showArchived` to select archived users, active users, or both, and
+use an inclusive `completionDate` range to reproduce a date-limited view. For example:
+
+```sh
+terros program user list --programId Program.example --status completed --showArchived all --size 500 > enrollments.json
+jq '[.users[] | select(.archived)] | length' enrollments.json
+
+terros program user list --programId Program.example --status completed --showArchived false \
+  --completionDate '{"startTime":"2026-01-01","endTime":"2026-12-31"}'
+```
+
+`total` is the number of matching search records across all pages, while `returned` is the number of enrollment rows
+in the current page. Follow `sortTimestamp` for another page. `omitted` counts search hits dropped from the current
+page, and `omissions` identifies each affected user and whether its enrollment, user, or program source record was
+unavailable. Thus a total/row gap can reflect later pages, the listed omissions, or both. These archive and
+completion-date filters apply only when `programId` is present; the user-only form of `program user list` ignores
+them.
+
+`terros user list` returns at most one page. While its response has `cursor`, pass that value back unchanged with the
+same filters; an absent cursor means paging is complete:
+
+```sh
+terros user list --showArchived all --size 1000 > users-page-1.json
+terros user list --showArchived all --size 1000 --cursor "$(jq -r .cursor users-page-1.json)"
+```
+
+`truncated` means the current response has fewer rows than `total`; it does not mean later pages are unavailable.
+Requests that provide `userIds` are not capped and ignore `size` and `cursor`.
+
 To send a large request body, such as a whole workflow, put it in a JSON file
 and pass `--inputFile` (`-` reads standard input). Flags still work alongside
 it and override the file's fields:
