@@ -158,7 +158,7 @@ async function run(argv: string[]): Promise<void> {
     return
   }
 
-  if (versionFlag || params.v === true || params.version === true) {
+  if ((versionFlag || params.v === true || params.version === true) && !(await takesVersionField(words, params))) {
     console.log(packageJson.version)
     return
   }
@@ -268,6 +268,19 @@ async function run(argv: string[]): Promise<void> {
   if (upload) console.error(`Uploaded ${upload.path} to ${upload.field}`)
   const hint = await companyScopeHint({ response })
   if (hint !== undefined) console.error(hint)
+}
+
+/**
+ * Whether `--version <value>` belongs to the endpoint the words name, because its request has a `version` field (as
+ * `terros report kpi --version 2`), rather than asking for the CLI version. Decided from the offline schema, so
+ * `--version` still makes no network call; anywhere else, or with no value, it prints the CLI version.
+ */
+async function takesVersionField(words: string[], params: minimist.ParsedArgs): Promise<boolean> {
+  if (params.version === undefined || params.version === true || words.length === 0) return false
+  if (findBuiltin(commandRegistry, words)) return false
+  const level = await loadCommandLevel(words, loadOfflineEndpoints())
+  const endpoint = level.unmatched.length === 0 ? level.node.endpoint : undefined
+  return endpoint !== undefined && getEndpointInputParameters(endpoint).some(({ name }) => name === 'version')
 }
 
 function parseEndpointFlags(argv: string[], endpoint: NonNullable<CommandNode['endpoint']>): minimist.ParsedArgs {

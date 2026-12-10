@@ -4,6 +4,13 @@ Release notes for `@terros-inc/cli`. Each version's entry is its release notes.
 
 ## Unreleased
 
+### Fixed: `--version <value>` reaches commands whose request has a `version` field
+
+`terros report kpi --version 2`, `terros area list --version 2` and other commands whose request has a `version`
+field now send it to the API, as their help says. Before, the CLI printed its own version and exited without running
+the command. `terros --version`, `-v`, and `--version` with no value or on any other command still print the CLI
+version.
+
 ## 3.3.0
 
 ### New: workflow settings and workflow-stage mapping values
