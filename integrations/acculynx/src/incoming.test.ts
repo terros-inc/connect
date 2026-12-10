@@ -472,7 +472,8 @@ describe('receiveWebhook', () => {
     })
     const { terros, upserts } = fakeTerros()
 
-    await receiveWebhook(milestoneEvent(), { workflowId: 'WF.example', requestType: 'upsert' }, client, terros)
+    // Saved as text before requestType became a select.
+    await receiveWebhook(milestoneEvent(), { workflowId: 'WF.example', requestType: ' Upsert ' }, client, terros)
 
     expect(upserts[0]).toMatchObject({
       requestType: 'upsert',

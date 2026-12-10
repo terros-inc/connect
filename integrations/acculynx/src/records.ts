@@ -12,7 +12,7 @@ export type AccuLynxSendConfig = {
   triggerStages?: string
   addressCountry?: string
   testMode?: boolean | string
-  syncUpdates?: string
+  syncUpdates?: boolean | string
   syncStateFieldId?: string
 }
 
