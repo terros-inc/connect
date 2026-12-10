@@ -1,3 +1,4 @@
+import type { CalendarEventId } from '../calendar'
 import type { CompanyId } from '../company'
 import type { UserId } from '../user'
 
@@ -15,4 +16,6 @@ export type ApiHistoryItem = {
   timestamp: number
   /** redacted and truncated */
   requestBody?: unknown
+  /** Saved ID returned by a successful calendar event add. */
+  savedEventId?: CalendarEventId
 }

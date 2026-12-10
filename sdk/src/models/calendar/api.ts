@@ -73,6 +73,7 @@ export type CalendarEventGetSuccess = ApiSuccess<{
 export type CalendarEventListInput = {
   startTime?: number
   endTime?: number
+  accountId?: AccountId
   ownerId?: UserId
   locationId?: LocationId
   companyId?: string
