@@ -44,7 +44,7 @@ AccuLynx API keys are created per location by an AccuLynx admin (Account Setting
 
 - **Webhook:** each install has its own AccuLynx subscription ([Install and configure](#install-and-configure), step 5), and `subscriptionId` makes it refuse other subscriptions' events.
 
-Job addresses: AccuLynx needs a country with every job address. Account webhooks historically omitted country; Send now uses the webhook country when present and falls back to the install's `addressCountry` (such as `US` or `CA`) when it is missing. When neither source has a valid two-letter code, jobs are created with no address rather than a guessed country.
+Job addresses: AccuLynx needs a country with every job address. Account webhooks historically omitted country; Send now uses the webhook country when present and falls back to the install's `addressCountry` (such as `US` or `CA`) when it is missing. When neither source has a valid two-letter code, jobs are created with no address rather than a guessed country. Send never fills AccuLynx `street2`, the apartment or unit line, on a contact or job: Terros address `line2` is the "City, ST ZIP" line, and Account webhooks do not carry the unit number. A job address update keeps the job's existing `street2`.
 
 ## Test mode and send confirmation
 

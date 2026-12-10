@@ -119,10 +119,10 @@ export function toAccuLynxContact(account: AccountWebhookData, contactTypeId: st
     phoneNumbers: phone ? [{ number: phone, type: 'Home', primary: true }] : undefined,
     emailAddresses: resident.email ? [{ address: resident.email, type: 'Personal', primary: true }] : undefined,
     // A contact's state and country are AccuLynx numeric IDs, which the account does not carry, so they are left out.
+    // street2 is AccuLynx's apartment line, while Terros line2 is the "City, ST ZIP" line, so nothing maps to it.
     mailingAddress: address?.line1
       ? removeEmpty({
           street1: address.line1,
-          street2: address.line2,
           city: address.locality,
           zipCode: address.postal1,
         })
@@ -147,7 +147,6 @@ export function toAccuLynxJob(
     locationAddress: hasFullAddress
       ? removeEmpty({
           street1: address.line1,
-          street2: address.line2,
           city: address.locality,
           state: address.countrySubd,
           country,
