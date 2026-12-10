@@ -164,9 +164,7 @@ function toSyncFields(
       leadSource?: { id?: string }
     }
     fields.job = {
-      ...(job.locationAddress
-        ? { locationAddress: { ...job.locationAddress, street2: account.address?.line2 ?? '' } }
-        : {}),
+      ...(job.locationAddress ? { locationAddress: job.locationAddress } : {}),
       ...(job.leadSource?.id ? { leadSourceId: job.leadSource.id } : {}),
     }
   }
@@ -211,7 +209,6 @@ async function updateLinkedAccount(
     address: storedAddress
       ? {
           ...storedAddress,
-          line2: account.address?.line2,
           country: account.address?.country,
         }
       : undefined,
@@ -271,8 +268,11 @@ async function updateLinkedAccount(
   if (recordType === 'job') {
     const desiredAddress = desired.job?.locationAddress
     if (desiredAddress && !sameAddress(job!.locationAddress, desiredAddress)) {
-      await writeOrLog(testMode, `address for job ${linkedId}`, desiredAddress, () =>
-        accuLynx.updateJobAddress(linkedId, desiredAddress)
+      // Terros has no apartment to send, and this PUT may replace the whole address, so keep the job's own street2.
+      const street2 = job!.locationAddress?.street2
+      const address = street2 ? { ...desiredAddress, street2 } : desiredAddress
+      await writeOrLog(testMode, `address for job ${linkedId}`, address, () =>
+        accuLynx.updateJobAddress(linkedId, address)
       )
     }
     const leadSourceId = desired.job?.leadSourceId

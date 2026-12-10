@@ -92,14 +92,15 @@ function fakeLinkedTerros(
 }
 
 describe('sendAccount', () => {
-  // Prevents a job without its contact, an unlinked account (sent again on every change), or a job the
-  // webhook cannot trace back to the account.
+  // Prevents a job without its contact, an unlinked account (sent again on every change), a job the
+  // webhook cannot trace back to the account, or the Terros "City, ST ZIP" line landing in AccuLynx's apartment field.
   test("recordType 'job' creates the contact, a job for it, links the account, and tags the job", async () => {
     const { client, calls, clock } = fakeAccuLynx(created)
     const { terros, updates } = fakeTerros()
     await clock.sleep(Date.parse('2026-01-02T23:30:00Z'))
+    const input = account({ address: { ...account().address!, line2: 'Anytown, ST 12345' } })
 
-    await sendAccount(account(), { recordType: 'job', addressCountry: 'US' }, client, terros)
+    await sendAccount(input, { recordType: 'job', addressCountry: 'US' }, client, terros)
 
     expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
       'POST /contacts/search',
@@ -121,11 +122,19 @@ describe('sendAccount', () => {
       contactTypeIds: ['type-configured'],
       phoneNumbers: [{ number: '3125550100', type: 'Home', primary: true }],
       emailAddresses: [{ address: 'pat@example.test', type: 'Personal', primary: true }],
-      mailingAddress: { street1: '1 Main St', city: 'Springfield', zipCode: '62701' },
     })
-    expect(calls[2]!.body).toMatchObject({
-      contact: { id: 'contact-1' },
-      locationAddress: { street1: '1 Main St', city: 'Springfield', state: 'IL', country: 'US', zipCode: '62701' },
+    expect((calls[1]!.body as { mailingAddress: unknown }).mailingAddress).toEqual({
+      street1: '1 Main St',
+      city: 'Springfield',
+      zipCode: '62701',
+    })
+    expect(calls[2]!.body).toMatchObject({ contact: { id: 'contact-1' } })
+    expect((calls[2]!.body as { locationAddress: unknown }).locationAddress).toEqual({
+      street1: '1 Main St',
+      city: 'Springfield',
+      state: 'IL',
+      country: 'US',
+      zipCode: '62701',
     })
     expect(calls[3]!.body).toEqual({ jobId: 'job-1', source: 'Terros', projectId: 'Account.example' })
     expect(updates).toEqual([{ account: { accountId: 'Account.example', externalLeadId: 'job-1' } }])
@@ -1033,7 +1042,7 @@ describe('sendAccount', () => {
     const changed = account({
       externalLeadId: 'job-1',
       workflowState: { workflowId: 'WF.north', stageId: 'S.example', stageName: 'Installed' },
-      address: { ...account().address!, line1: '2 Main St', line2: 'Unit 2', country: 'CA' },
+      address: { ...account().address!, line1: '2 Main St', line2: 'Anytown, ST 12345', country: 'CA' },
       customFieldMap: { 'CF.syncstate': savedState([], { job: true, leadSourceId: 'source-old' }) },
     })
     const replies = {
@@ -1043,6 +1052,7 @@ describe('sendAccount', () => {
           contacts: [{ isPrimary: true, contact: { id: 'contact-1', firstName: 'Pat', lastName: 'Example' } }],
           locationAddress: {
             street1: '1 Main St',
+            street2: 'Apt 4',
             city: 'Springfield',
             state: { abbreviation: 'IL' },
             country: { abbreviation: 'US' },
@@ -1080,10 +1090,14 @@ describe('sendAccount', () => {
     )
     expect(fake.calls.map((call) => `${call.method} ${call.path}`)).toContain('PUT /jobs/job-1/address')
     expect(fake.calls.map((call) => `${call.method} ${call.path}`)).toContain('PUT /jobs/job-1/lead-source')
-    expect(fake.calls.find((call) => call.path === '/jobs/job-1/address')?.body).toMatchObject({
+    // The address PUT may replace the whole address, so the apartment typed in AccuLynx must be sent back.
+    expect(fake.calls.find((call) => call.path === '/jobs/job-1/address')?.body).toEqual({
       street1: '2 Main St',
-      street2: 'Unit 2',
+      street2: 'Apt 4',
+      city: 'Springfield',
+      state: 'IL',
       country: 'CA',
+      zipCode: '62701',
     })
 
     const filtered = fakeAccuLynx(replies)
@@ -1100,6 +1114,60 @@ describe('sendAccount', () => {
       fakeTerros().terros
     )
     expect(filtered.calls).toEqual([])
+  })
+
+  // Prevents a "City, ST ZIP" line2 edit from rewriting job addresses, a sync state saved before line2 left the
+  // fingerprint from writing every linked job's address once, and an empty street2 clearing an apartment.
+  test('a linked job address is written only when a mapped field differs, and never with an empty street2', async () => {
+    const jobAddress = {
+      street1: '1 Main St',
+      city: 'Springfield',
+      state: { abbreviation: 'IL' },
+      country: { abbreviation: 'US' },
+      zipCode: '62701',
+    }
+    const replies = (locationAddress: Record<string, unknown>) => ({
+      'GET /jobs/job-1': {
+        body: {
+          id: 'job-1',
+          contacts: [{ isPrimary: true, contact: { id: 'contact-1', firstName: 'Pat', lastName: 'Example' } }],
+          locationAddress,
+        },
+      },
+      'GET /contacts/contact-1': { body: { id: 'contact-1', firstName: 'Pat', lastName: 'Example' } },
+      'GET /contacts/contact-1/email-addresses': { body: { items: [{ address: 'pat@example.test' }] } },
+      'GET /contacts/contact-1/phone-numbers': { body: { items: [{ number: '3125550100' }] } },
+      'PUT /jobs/job-1/address': { status: 204 },
+    })
+    const config = { recordType: 'job' as const, syncUpdates: 'true', syncStateFieldId: 'CF.syncstate' as const }
+    const send = async (state: string, line1: string, locationAddress: Record<string, unknown>) => {
+      const input = account({
+        externalLeadId: 'job-1',
+        address: { ...account().address!, line1, line2: 'Othertown, ST 54321', country: 'US' },
+        customFieldMap: { 'CF.syncstate': state },
+      })
+      const fake = fakeAccuLynx(replies(locationAddress))
+      const terros = fakeLinkedTerros(state, input)
+      await sendAccount(input, config, fake.client, terros.terros)
+      return { calls: fake.calls, updates: terros.updates }
+    }
+
+    const lineTwoOnly = await send(savedState([], { job: true }), '1 Main St', jobAddress)
+    expect(lineTwoOnly.calls).toEqual([])
+
+    const legacyState = JSON.stringify({ version: 1, fingerprint: 'saved-before-street2-left', sentNoteIds: [] })
+    const legacy = await send(legacyState, '1 Main St', { ...jobAddress, street2: 'Apt 4' })
+    expect(legacy.calls.some((call) => call.method === 'PUT')).toBe(false)
+    expect(legacy.updates).toHaveLength(1)
+
+    const moved = await send(savedState([], { job: true }), '2 Main St', jobAddress)
+    expect(moved.calls.find((call) => call.path === '/jobs/job-1/address')?.body).toEqual({
+      street1: '2 Main St',
+      city: 'Springfield',
+      state: 'IL',
+      country: 'US',
+      zipCode: '62701',
+    })
   })
 
   // Prevents retrying every historical note and proves each new note is persisted after one append.
