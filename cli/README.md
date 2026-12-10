@@ -133,6 +133,7 @@ are stored with status 200, so use `--errorsOnly` to find them. `--until`
 defaults to now and `--since` to one day before `--until`; pass `--until` to
 read an older window. If `--since` is older than seven days, the CLI prints the
 effective clipped start time. `--limit` takes 1 to 100 and defaults to 25.
+Successful `/calendar/event/add` requests also include the saved event ID.
 
 `terros api log` runs the `apiHistory start` query, waits for it and prints only
 the requests. Use `terros apiHistory start` instead to filter by `--userId` or to
