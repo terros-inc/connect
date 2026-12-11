@@ -1,8 +1,8 @@
 {
   "name": "terros",
   "displayName": "Terros",
-  "version": "1.0.3",
-  "description": "Work in Terros from your AI assistant: find accounts and locations, update accounts, schedule and reschedule appointments, update and complete tasks, set dispositions and custom fields, and look up your team, all under your own Terros sign-in and permissions.",
+  "version": "1.0.4",
+  "description": "Work in Terros from your AI assistant: find accounts and locations, update accounts, schedule and reschedule appointments, update and complete tasks, set dispositions and custom fields, look up your team, set up training programs, and run competitions, all under your own Terros sign-in and permissions.",
   "author": {
     "name": "Terros Inc",
     "url": "https://www.terros.com"

@@ -2,13 +2,15 @@
 
 [Terros](https://www.terros.com) is a sales platform for field sales teams. This plugin connects Claude or Cursor to
 your Terros company so you can work with your Terros data in a conversation: search accounts and locations, check and
-schedule calendar appointments, record dispositions, manage tasks and custom fields, and look up teams and users.
+schedule calendar appointments, record dispositions, manage tasks and custom fields, look up teams and users, set up
+training programs, and run competitions.
 
 It contains:
 
 - The hosted Terros MCP server, `https://mcp.terros.com/mcp`, the only service the plugin connects to.
-- The `using-terros` skill, which tells the agent how to sign in, check who is signed in, find the right tool, and
-  change data only with your confirmation and within your permissions.
+- Skills the agent follows: `using-terros` for sign-in, finding a tool, and confirming changes; `programs` for
+  training programs and enrollment; `competitions` for ladders and raffles. Looking something up can proceed when you
+  ask. Creating, changing, enrolling, starting, awarding, or messaging waits for your yes.
 
 The plugin runs no local code and sends nothing anywhere except your requests to the Terros MCP server.
 
@@ -21,8 +23,9 @@ account: ask your company's Terros administrator if you don't have one.
 
 ## What each client gets
 
-- **Claude** (claude.ai, Cowork and Claude Code) connects to the account, calendar, custom field, disposition,
-  location, search, task, team and user areas of Terros, one tool per operation, with changes enabled.
+- **Claude** (claude.ai, Cowork and Claude Code) connects to the account, activity, calendar, contact, custom field,
+  disposition, game, location, program, report, search, task, team, and user areas of Terros, one tool per operation,
+  with changes enabled.
 - **Cursor** connects to every area of Terros available to you through three tools that search, describe and call
   Terros operations. This connection is read-only.
 

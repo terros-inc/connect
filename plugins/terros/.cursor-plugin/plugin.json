@@ -1,8 +1,8 @@
 {
   "name": "terros",
   "displayName": "Terros",
-  "version": "1.0.3",
-  "description": "Search your Terros accounts, appointments, tasks and teams from Cursor.",
+  "version": "1.0.4",
+  "description": "Search your Terros accounts, appointments, tasks, teams, training programs, and competitions from Cursor.",
   "author": {
     "name": "Terros Inc"
   },

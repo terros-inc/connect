@@ -7,10 +7,11 @@ import { Ajv } from 'ajv'
 const ROOT = resolve(import.meta.dirname, '..')
 const PLUGIN = join(ROOT, 'plugins', 'terros')
 
-// The decided addresses. Claude lists per-endpoint tools for the reviewed toolsets with writes on; Cursor gets the
-// hosted default (search, describe and call), which is read-only.
+// The decided addresses. Claude lists per-endpoint tools for these toolsets with writes on. Activity, contact, game,
+// program, and report are included so the programs and competitions skills can read, and write after confirmation.
+// Quiz and video are not public toolsets. Cursor gets the hosted default (search, describe and call), which is read-only.
 const CLAUDE_MCP_URL =
-  'https://mcp.terros.com/mcp?tools=endpoints&toolsets=account,calendar,custom-field,disposition,location,search,task,team,user&writes=enabled'
+  'https://mcp.terros.com/mcp?tools=endpoints&toolsets=account,activity,calendar,contact,custom-field,disposition,game,location,program,report,search,task,team,user&writes=enabled'
 const CURSOR_MCP_URL = 'https://mcp.terros.com/mcp'
 // Claude's directory refuses a plugin that bundles an image it does not load, so both listings name the hosted logo.
 const LOGO_URL = 'https://www.terros.com/brand/terros-icon-blue.png'
