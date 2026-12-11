@@ -21,9 +21,19 @@ export type UserListInput = {
   teamId?: TeamId
   userIds?: UserId[]
   showBeta?: boolean
+  /** Maximum users in one search-backed page. */
+  size?: number
+  /** Cursor from the previous response. Keep the other filters unchanged when paging. */
+  cursor?: UserId
 }
 export type UserListSuccess = ApiSuccess<{
   users: SmallUser[]
+  /** Number of users matching the request across all pages. */
+  total: number
+  /** True when this response contains fewer users than `total`. Follow `cursor` when it is present. */
+  truncated: boolean
+  /** Pass this value to the next request. Its absence means paging is complete. */
+  cursor?: UserId
 }>
 
 export type UserAddInput = {
