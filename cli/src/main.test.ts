@@ -1337,3 +1337,34 @@ it.each([
   expect(loadEndpointsAfterRefresh).not.toHaveBeenCalled()
   expect(buildTerrosClient).not.toHaveBeenCalled()
 })
+
+describe('--version on an endpoint whose request has a version field', () => {
+  const versionField = { type: 'number', const: 2 }
+
+  // Help for such endpoints tells callers to pass `--version 2`; printing the CLI version instead returned no data.
+  it.each([
+    ['/report/kpi', ['report', 'kpi', '--version', '2']],
+    ['/area/list', ['area', 'list', '--version', '2']],
+  ])('sends it to %s', async (path, args) => {
+    vi.mocked(loadEndpoints).mockResolvedValue(parseEndpoints(schemaWithParameter(path, 'version', versionField)))
+
+    await main(args)
+
+    expect(call).toHaveBeenCalledExactlyOnceWith(path, { version: 2 })
+    expect(log).not.toHaveBeenCalledWith(packageJson.version)
+  })
+
+  it.each([[['--version']], [['report', 'kpi', '--version']], [['area', 'get', '--version', '2']]])(
+    'still prints the CLI version for %j',
+    async (args) => {
+      const document = JSON.parse(schemaWithParameter('/report/kpi', 'version', versionField))
+      document.paths['/area/get'] = JSON.parse(spec('/area/get')).paths['/area/get']
+      vi.mocked(loadEndpoints).mockResolvedValue(parseEndpoints(JSON.stringify(document)))
+
+      await main(args)
+
+      expect(log).toHaveBeenCalledExactlyOnceWith(packageJson.version)
+      expect(call).not.toHaveBeenCalled()
+    }
+  )
+})

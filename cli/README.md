@@ -27,6 +27,9 @@ Print the installed CLI version with:
 terros -v
 ```
 
+`--version` with a value after a command whose request has a `version` field, as in
+`terros report kpi --version 2`, is sent to the API instead.
+
 ## Sign In
 
 Authenticate before running Terros API commands:
