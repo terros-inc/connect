@@ -48,10 +48,13 @@ Constructor options: `apiKey`, `authType` (`ApiKey`, the default, or `ConnectKey
 response has no cursor; `truncated` only says that the current page contains fewer users than `total`:
 
 ```ts
-let page = await client.user.list({ showArchived: 'all', size: 1000 })
-while (page.cursor) {
-  page = await client.user.list({ showArchived: 'all', size: 1000, cursor: page.cursor })
-}
+const users: SmallUser[] = []
+let cursor: UserId | undefined
+do {
+  const page = await client.user.list({ showArchived: 'all', size: 1000, cursor })
+  users.push(...page.users)
+  cursor = page.cursor
+} while (cursor)
 ```
 
 ## Backend Host and Keys

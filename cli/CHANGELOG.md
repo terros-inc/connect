@@ -11,12 +11,12 @@ field now send it to the API, as their help says. Before, the CLI printed its ow
 the command. `terros --version`, `-v`, and `--version` with no value or on any other command still print the CLI
 version.
 
-### New: inspect archived program enrollments and page user lists
+### Docs: archived program enrollments and user-list paging
 
-The API schema used by the CLI now lets `terros program user list` filter by archived state and an inclusive
-completion-date range. Each enrollment identifies whether its user is archived, and response metadata explains any
-gap between matching and returned rows. `terros user list` now accepts and returns a cursor so callers can page past
-the first 10,000 matching users. See [Program enrollments and user-list paging](README.md#program-enrollments-and-user-list-paging).
+The README now documents `terros program user list`'s `archived` field, archive and completion-date filters and
+omission metadata, and cursor paging for `terros user list`. These options come from the API schema the CLI loads at
+runtime, so installed CLIs already have them. See
+[Program enrollments and user-list paging](README.md#program-enrollments-and-user-list-paging).
 
 ## 3.3.0
 

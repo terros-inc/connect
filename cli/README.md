@@ -281,8 +281,11 @@ terros program user list --programId Program.example --status completed --showAr
 jq '[.users[] | select(.archived)] | length' enrollments.json
 
 terros program user list --programId Program.example --status completed --showArchived false \
-  --completionDate '{"startTime":"2026-01-01","endTime":"2026-12-31"}'
+  --completionDate.startTime 2026-01-01 --completionDate.endTime 2026-12-31T23:59:59.999-08:00
 ```
+
+A date without a time, such as `2026-01-01`, is midnight America/Los_Angeles, so an `endTime` of `2026-12-31` would
+leave out the rest of that day; give the end of the day explicitly, as above.
 
 `total` is the number of matching search records across all pages, while `returned` is the number of enrollment rows
 in the current page. Follow `sortTimestamp` for another page. `omitted` counts search hits dropped from the current
