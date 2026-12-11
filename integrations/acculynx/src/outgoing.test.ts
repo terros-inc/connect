@@ -1045,11 +1045,13 @@ describe('sendAccount', () => {
     expect(state.fingerprint).toBe(toSyncState(current, { recordType: 'contact' }, 'contact').fingerprint)
   })
 
-  // Prevents triggerStages from stranding linked jobs after they advance, while retaining the location filter.
+  // Prevents triggerStages from stranding linked jobs after they advance, while retaining the location filter, and
+  // skipping the job address from also dropping the contact and lead-source updates in the same event.
   test('updates a linked job outside the trigger stage and skips one outside the account filter', async () => {
     const changed = account({
       externalLeadId: 'job-1',
       workflowState: { workflowId: 'WF.north', stageId: 'S.example', stageName: 'Installed' },
+      resident: { ...account().resident, email: 'user@example.test' },
       address: { ...account().address!, line1: '2 Main St', line2: 'Anytown, ST 12345', country: 'CA' },
       customFieldMap: { 'CF.syncstate': savedState([], { job: true, leadSourceId: 'source-old' }) },
     })
@@ -1080,7 +1082,7 @@ describe('sendAccount', () => {
           mailingAddress: { street1: '1 Main St', city: 'Springfield', zipCode: '62701' },
         },
       },
-      'PUT /jobs/job-1/address': { status: 204 },
+      'POST /contacts/contact-1/email-addresses': { status: 201, body: {} },
       'PUT /jobs/job-1/lead-source': { status: 204 },
     }
     const fake = fakeAccuLynx(replies)
@@ -1096,17 +1098,8 @@ describe('sendAccount', () => {
       fake.client,
       fakeLinkedTerros(savedState([], { job: true, leadSourceId: 'source-old' }), changed).terros
     )
-    expect(fake.calls.map((call) => `${call.method} ${call.path}`)).toContain('PUT /jobs/job-1/address')
-    expect(fake.calls.map((call) => `${call.method} ${call.path}`)).toContain('PUT /jobs/job-1/lead-source')
-    // The address PUT may replace the whole address, so the apartment typed in AccuLynx must be sent back.
-    expect(fake.calls.find((call) => call.path === '/jobs/job-1/address')?.body).toEqual({
-      street1: '2 Main St',
-      street2: 'Apt 4',
-      city: 'Springfield',
-      state: 'IL',
-      country: 'CA',
-      zipCode: '62701',
-    })
+    const writes = fake.calls.filter((call) => call.method !== 'GET').map((call) => `${call.method} ${call.path}`)
+    expect(writes).toEqual(['POST /contacts/contact-1/email-addresses', 'PUT /jobs/job-1/lead-source'])
 
     const filtered = fakeAccuLynx(replies)
     await sendAccount(
@@ -1124,9 +1117,12 @@ describe('sendAccount', () => {
     expect(filtered.calls).toEqual([])
   })
 
-  // Prevents a "City, ST ZIP" line2 edit from rewriting job addresses, a sync state saved before line2 left the
-  // fingerprint from writing every linked job's address once, and an empty street2 clearing an apartment.
-  test('a linked job address is written only when a mapped field differs, and never with an empty street2', async () => {
+  // Prevents a Terros address change from clearing the job's map pin through AccuLynx's job address PUT, and the
+  // skip line from being logged when only line2 or the sync state changed.
+  test('a linked job address change makes no address PUT and logs why it was skipped', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const skipped = (): unknown[] =>
+      log.mock.calls.flat().filter((line) => String(line).startsWith('Skipping AccuLynx address'))
     const jobAddress = {
       street1: '1 Main St',
       city: 'Springfield',
@@ -1145,7 +1141,6 @@ describe('sendAccount', () => {
       'GET /contacts/contact-1': { body: { id: 'contact-1', firstName: 'Pat', lastName: 'Example' } },
       'GET /contacts/contact-1/email-addresses': { body: { items: [{ address: 'pat@example.test' }] } },
       'GET /contacts/contact-1/phone-numbers': { body: { items: [{ number: '3125550100' }] } },
-      'PUT /jobs/job-1/address': { status: 204 },
     })
     const config = { recordType: 'job' as const, syncUpdates: 'true', syncStateFieldId: 'CF.syncstate' as const }
     const send = async (state: string, line1: string, locationAddress: Record<string, unknown>) => {
@@ -1167,15 +1162,15 @@ describe('sendAccount', () => {
     const legacy = await send(legacyState, '1 Main St', { ...jobAddress, street2: 'Apt 4' })
     expect(legacy.calls.some((call) => call.method === 'PUT')).toBe(false)
     expect(legacy.updates).toHaveLength(1)
+    expect(skipped()).toEqual([])
 
     const moved = await send(savedState([], { job: true }), '2 Main St', jobAddress)
-    expect(moved.calls.find((call) => call.path === '/jobs/job-1/address')?.body).toEqual({
-      street1: '2 Main St',
-      city: 'Springfield',
-      state: 'IL',
-      country: 'US',
-      zipCode: '62701',
-    })
+    expect(moved.calls.some((call) => call.method !== 'GET')).toBe(false)
+    expect(moved.updates).toHaveLength(1)
+    expect(skipped()).toEqual([
+      "Skipping AccuLynx address update for job job-1: AccuLynx's job address update clears the job's map pin, so Send does not sync address changes to existing jobs",
+    ])
+    log.mockRestore()
   })
 
   // Prevents retrying every historical note and proves each new note is persisted after one append.
