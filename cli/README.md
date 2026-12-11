@@ -84,8 +84,8 @@ with Terros):
 }
 ```
 
-Calls run with your Terros permissions and are read-only unless the address
-asks for writes (`https://mcp.terros.com/mcp?writes=enabled`). An AI agent
+Calls run with your Terros permissions, and writes are on by default. For a
+read-only connection, use `https://mcp.terros.com/mcp?writes=disabled`. An AI agent
 that can run shell commands can also use the CLI itself, as in
 [Run a Command](#run-a-command).
 

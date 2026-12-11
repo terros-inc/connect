@@ -8,8 +8,8 @@ data, credentials or internal links.
 
 ## Layout
 
-Each plugin is one folder, holding both clients' manifests and one shared `skills/` directory. Claude and Cursor need
-different MCP server addresses, so each has its own file. The repository root lists the plugins for both clients:
+Each plugin is one folder, holding both clients' manifests and one shared `skills/` directory. Claude and Cursor each
+read their own MCP servers file. The repository root lists the plugins for both clients:
 `.claude-plugin/marketplace.json` (Claude Code) and `.cursor-plugin/marketplace.json` (Cursor, which reads only the
 repository root without it).
 
