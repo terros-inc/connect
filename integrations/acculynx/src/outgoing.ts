@@ -267,12 +267,11 @@ async function updateLinkedAccount(
 
   if (recordType === 'job') {
     const desiredAddress = desired.job?.locationAddress
+    // AccuLynx's job address PUT clears the job's geoLocation, so until it offers a pin-safe update the job keeps
+    // the address it was created with.
     if (desiredAddress && !sameAddress(job!.locationAddress, desiredAddress)) {
-      // Terros has no apartment to send, and this PUT may replace the whole address, so keep the job's own street2.
-      const street2 = job!.locationAddress?.street2
-      const address = street2 ? { ...desiredAddress, street2 } : desiredAddress
-      await writeOrLog(testMode, `address for job ${linkedId}`, address, () =>
-        accuLynx.updateJobAddress(linkedId, address)
+      console.log(
+        `Skipping AccuLynx address update for job ${linkedId}: AccuLynx's job address update clears the job's map pin, so Send does not sync address changes to existing jobs`
       )
     }
     const leadSourceId = desired.job?.leadSourceId

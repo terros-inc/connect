@@ -165,10 +165,6 @@ export class AccuLynxClient {
     return this.request('POST', '/jobs', job) as Promise<AccuLynxCreated>
   }
 
-  async updateJobAddress(jobId: string, address: Record<string, unknown>): Promise<void> {
-    await this.request('PUT', `/jobs/${encodeURIComponent(jobId)}/address`, address)
-  }
-
   async updateJobLeadSource(jobId: string, leadSourceId: string): Promise<void> {
     await this.request('PUT', `/jobs/${encodeURIComponent(jobId)}/lead-source`, { id: leadSourceId })
   }

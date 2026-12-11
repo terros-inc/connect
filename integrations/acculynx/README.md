@@ -44,7 +44,7 @@ AccuLynx API keys are created per location by an AccuLynx admin (Account Setting
 
 - **Webhook:** each install has its own AccuLynx subscription ([Install and configure](#install-and-configure), step 5), and `subscriptionId` makes it refuse other subscriptions' events.
 
-Job addresses: AccuLynx needs a country with every job address. Account webhooks historically omitted country; Send now uses the webhook country when present and falls back to the install's `addressCountry` (such as `US` or `CA`) when it is missing. When neither source has a valid two-letter code, jobs are created with no address rather than a guessed country. Send never fills AccuLynx `street2`, the apartment or unit line, on a contact or job: Terros address `line2` is the "City, ST ZIP" line, and Account webhooks do not carry the unit number. A job address update keeps the job's existing `street2`.
+Job addresses: AccuLynx needs a country with every job address. Account webhooks historically omitted country; Send now uses the webhook country when present and falls back to the install's `addressCountry` (such as `US` or `CA`) when it is missing. When neither source has a valid two-letter code, jobs are created with no address rather than a guessed country. Send never fills AccuLynx `street2`, the apartment or unit line, on a contact or job: Terros address `line2` is the "City, ST ZIP" line, and Account webhooks do not carry the unit number.
 
 ## Test mode and send confirmation
 
@@ -60,7 +60,7 @@ With `syncUpdates` off, linked accounts keep the original create-once behavior. 
 
 An account that was linked before it had stored sync state is reconciled on its first event after update sync is enabled, even when that event is an inbound stage-only upsert. Later inbound-only events are no-ops once that initial snapshot exists.
 
-When a synced value changed, Send reads the linked contact, then reads email addresses and phone numbers before using AccuLynx's add-only endpoints, so an existing value is never added twice. For `recordType: job`, it resolves the job from `externalLeadId`, loads its primary contact, and also updates a changed job location address and the configured `leadSourceId`. The job address includes the webhook country or `addressCountry` fallback used on create.
+When a synced value changed, Send reads the linked contact, then reads email addresses and phone numbers before using AccuLynx's add-only endpoints, so an existing value is never added twice. For `recordType: job`, it resolves the job from `externalLeadId`, loads its primary contact, and also updates the configured `leadSourceId`. A changed job location address is not sent: AccuLynx's job address update clears the job's map pin (`geoLocation`), so Send logs `Skipping AccuLynx address update for job …` and the job keeps the address it was created with.
 
 Later changes to a contact's first name, last name, company name, or mailing address are not sent. AccuLynx's [API reference](https://apidocs.acculynx.com/reference) documents no endpoint for updating those basic contact fields; its contact custom-field endpoints do not cover them. The [contact-endpoints changelog](https://apidocs.acculynx.com/changelog/new-contact-endpoints-and-rate-limiting) announces an “Update contact” operation without a documented method, path, or request schema, so Send does not infer or call one.
 
