@@ -315,6 +315,19 @@ terros workflow get --workflowId WF.example > workflow.json
 terros workflow update --inputFile workflow.json --dryRun
 ```
 
+### What a user's map or Sales Activity filter shows
+
+`terros account map` runs the same search as the Terros app's map and its Sales Activity filter, so it shows what a
+user would see. Run it as that user (see [Act as Another User](#act-as-another-user)): results depend on who
+is asking. Its help says which account field each Who and When filter matches. `terros account list` is a different
+search, so its counts can differ. The When range is in epoch milliseconds, so give the start and end of the
+user's day in their time zone. `--mode heatmap` returns only the count:
+
+```sh
+TERROS_IMPERSONATE=U.example terros account map --mode heatmap --filters.userIds U.example \
+  --filters.lastActivityDate.gte 1772431200000 --filters.lastActivityDate.lte 1772517599999
+```
+
 ## Upload an Image
 
 Commands never print presigned upload URLs (`uploadAvatarUrl`,

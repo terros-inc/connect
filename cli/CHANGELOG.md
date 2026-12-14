@@ -18,6 +18,13 @@ omission metadata, and cursor paging for `terros user list`. These options come 
 runtime, so installed CLIs already have them. See
 [Program enrollments and user-list paging](README.md#program-enrollments-and-user-list-paging).
 
+### Docs: reproduce what a user's map or Sales Activity filter shows
+
+The README now shows how to run `terros account map`, the search behind the Terros app's map and Sales Activity
+filter, as a given user to see the accounts or count they get. The command comes from the API schema the CLI loads
+at runtime, so installed CLIs get it once the API document lists it. See
+[What a user's map or Sales Activity filter shows](README.md#what-a-users-map-or-sales-activity-filter-shows).
+
 ## 3.3.0
 
 ### New: workflow settings and workflow-stage mapping values
