@@ -19,12 +19,11 @@ page; approve it and you are connected. There is no API key, token or other sett
 changes only what your Terros role allows, and it asks you before it deletes anything. You need an existing Terros
 account: ask your company's Terros administrator if you don't have one.
 
-## What each client gets
+## What you get
 
-- **Claude** (claude.ai, Cowork and Claude Code) connects to the account, calendar, custom field, disposition,
-  location, search, task, team and user areas of Terros, one tool per operation, with changes enabled.
-- **Cursor** connects to every area of Terros available to you through three tools that search, describe and call
-  Terros operations. This connection is read-only.
+Claude (claude.ai, Cowork and Claude Code) and Cursor both connect to every area of Terros available to you through
+three tools that search, describe and call Terros operations. Changes are on by default, limited by your Terros role.
+For a read-only connection, use `https://mcp.terros.com/mcp?writes=disabled` as the MCP server address.
 
 ## Install
 

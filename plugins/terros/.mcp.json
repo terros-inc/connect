@@ -2,7 +2,7 @@
   "mcpServers": {
     "terros": {
       "type": "http",
-      "url": "https://mcp.terros.com/mcp?tools=endpoints&toolsets=account,calendar,custom-field,disposition,location,search,task,team,user&writes=enabled"
+      "url": "https://mcp.terros.com/mcp"
     }
   }
 }
