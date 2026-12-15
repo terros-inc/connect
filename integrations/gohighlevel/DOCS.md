@@ -53,7 +53,7 @@ So one table serves both directions only if its keys can be both: a stage name s
 
 To switch an install over, no other change is needed: existing name mappings keep working.
 
-1. Find the stage IDs: `GET /opportunities/pipelines?locationId=<location id>` lists every pipeline's stages with `id` and `name`. Once a workflow sends `customData.pipeline_stage_id`, the `Resolved pipeline stage <name> (<stage id>)` and `No stageMappings entry matched pipeline stage <name> (<stage id>)` log lines show it too.
+1. Find the stage IDs: `GET /opportunities/pipelines?locationId=<location id>` lists every pipeline's stages with `id` and `name`. Once a workflow sends `customData.pipeline_stage_id`, the `No stageIdMappings entry matched pipeline stage <name> (<stage id>)` log line shows it too.
 2. Add one `stageIdMappings` row per GoHighLevel stage: key the stage ID, value the Terros stage ID used in `stageMappings` today.
 3. Optionally add `pipeline_stage_id` (and `pipeline_id`) to the workflow's custom data, which saves the opportunity search and removes any guess.
 4. Check the run logs for `by stage ID` on the next stage change. `stageMappings` can stay as the fallback.
@@ -108,4 +108,5 @@ Acme Solar's Account Sync and Opportunity Webhook config, using placeholder valu
 - `pipeline stage is blank, so only notes are imported` the workflow posted no stage (a note-change trigger, or a contact with no opportunity). The stage write is skipped and notes are imported as usual.
 - `No stageMappings entry matched pipeline stage` the GoHighLevel stage name was sent to Terros as is.
 - `by stage ID` the Opportunity Webhook matched a `stageIdMappings` entry.
+- `No stageIdMappings entry matched pipeline stage` the workflow sent, or the search found, a stage ID with no `stageIdMappings` row; the stage was matched by name as usual. The ID in parentheses is the one to add.
 - `Could not look up the GoHighLevel stage ID` the opportunity search failed or could not tell which opportunity moved; the stage was matched by name instead.

@@ -27,7 +27,6 @@ export function hasTerrosStageMapping(goHighLevelStageName: string, stageMapping
   )
 }
 
-/** The Terros stage mapped to a GoHighLevel stage ID, or undefined. IDs survive a stage rename; names do not. */
 export function toTerrosStageById(
   goHighLevelStageId: string,
   stageIdMappings?: Record<string, string>

@@ -182,6 +182,37 @@ describe('Opportunity Webhook', () => {
     expect(fake.ghl.failNext.size).toBe(1)
   })
 
+  test.each([
+    ['Sat In GHL', 'log', 'Resolved pipeline stage Sat In GHL to workflow stage Sat'],
+    [
+      'Sat',
+      'warn',
+      'No stageMappings entry matched pipeline stage Sat; using the GoHighLevel stage name as the Terros workflow stage',
+    ],
+  ] as const)(
+    'a name-only install sent a stage ID keeps the established %s lines and logs the ID on its own line',
+    async (stageName, level, resolvedLine) => {
+      await opportunityWebhook(
+        makeInput(
+          {
+            location: { id: LOCATION_ID },
+            contact_id: 'c-1',
+            customData: { pipeline_stage: stageName, pipeline_stage_id: 'st-sat' },
+          },
+          { ...config, ...mappings }
+        )
+      )
+      const lines = (spy: typeof console.log) => vi.mocked(spy).mock.calls.map((call) => String(call[0]))
+      expect(lines(console[level])).toContain(resolvedLine)
+      expect(lines(console.log)).toContain(
+        `Sent workflow stage Sat to Account.1 from GoHighLevel pipeline stage ${stageName}`
+      )
+      expect([...lines(console.log), ...lines(console.warn)].filter((line) => line.includes('st-sat'))).toEqual([
+        `No stageIdMappings entry matched pipeline stage ${stageName} (st-sat)`,
+      ])
+    }
+  )
+
   describe('matches by GoHighLevel stage ID', () => {
     // Sat In GHL was renamed in GoHighLevel, so only its ID still matches.
     const renamed = 'Sat Renamed'

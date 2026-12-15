@@ -70,15 +70,18 @@ export const handler = wrapConnectHandler<OpportunityWorkflowWebhook, void, Scri
     const stageId = await getStageId(payload, scriptConfig, accessToken, locationId, contactId, stageName)
     const stageIdTarget = stageId && toTerrosStageById(stageId, scriptConfig.stageIdMappings)
     const workflowTarget = stageIdTarget || toTerrosStage(stageName, scriptConfig.stageMappings)
-    const stageLabel = stageId ? `${stageName} (${stageId})` : stageName
     if (stageIdTarget) {
-      console.log(`Resolved pipeline stage ${stageLabel} to workflow stage ${workflowTarget} by stage ID`)
-    } else if (hasTerrosStageMapping(stageName, scriptConfig.stageMappings)) {
-      console.log(`Resolved pipeline stage ${stageLabel} to workflow stage ${workflowTarget}`)
+      console.log(`Resolved pipeline stage ${stageName} (${stageId}) to workflow stage ${workflowTarget} by stage ID`)
     } else {
-      console.warn(
-        `No stageMappings entry matched pipeline stage ${stageLabel}; using the GoHighLevel stage name as the Terros workflow stage`
-      )
+      // The name-matching lines below are watched by existing monitoring, so the ID gets its own line.
+      if (stageId) console.log(`No stageIdMappings entry matched pipeline stage ${stageName} (${stageId})`)
+      if (hasTerrosStageMapping(stageName, scriptConfig.stageMappings)) {
+        console.log(`Resolved pipeline stage ${stageName} to workflow stage ${workflowTarget}`)
+      } else {
+        console.warn(
+          `No stageMappings entry matched pipeline stage ${stageName}; using the GoHighLevel stage name as the Terros workflow stage`
+        )
+      }
     }
 
     if (isSwitchOn('dryRun', scriptConfig.dryRun)) {
