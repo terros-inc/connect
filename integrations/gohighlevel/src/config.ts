@@ -27,6 +27,17 @@ export function hasTerrosStageMapping(goHighLevelStageName: string, stageMapping
   )
 }
 
+/** The Terros stage mapped to a GoHighLevel stage ID, or undefined. IDs survive a stage rename; names do not. */
+export function toTerrosStageById(
+  goHighLevelStageId: string,
+  stageIdMappings?: Record<string, string>
+): string | undefined {
+  const stageMapping = Object.entries(stageIdMappings ?? {}).find(
+    ([configuredStageId]) => configuredStageId.trim() === goHighLevelStageId.trim()
+  )
+  return stageMapping?.[1].trim() || undefined
+}
+
 const offValues = ['', 'false', 'no', 'off', '0']
 const onValues = ['true', 'yes', 'on', '1']
 

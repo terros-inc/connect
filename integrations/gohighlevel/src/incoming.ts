@@ -1,13 +1,14 @@
 import { wrapConnectHandler } from '@terros-inc/sdk'
-import { hasTerrosStageMapping, isSwitchOn, toTerrosStage, type RunSwitches } from './config.ts'
+import { hasTerrosStageMapping, isSwitchOn, toTerrosStage, toTerrosStageById, type RunSwitches } from './config.ts'
 import { checkConfig } from './configFields.ts'
-import { listUsers } from './gohighlevel.ts'
+import { findMovedStageId, listUsers } from './gohighlevel.ts'
 import { getChanges, getIncomingUserIds, getMissingUserIds, getUserInput, type GoHighLevelNote } from './notes.ts'
-import { ghlApi, isNotEmpty } from './util.ts'
+import { ghlApi, isEmpty, isNotEmpty, readString } from './util.ts'
 
 type ScriptConfig = RunSwitches & {
   locationId: string
   stageMappings?: Record<string, string>
+  stageIdMappings?: Record<string, string>
 }
 
 type Secrets = {
@@ -21,6 +22,8 @@ type OpportunityWorkflowWebhook = {
   contact_id?: string
   customData?: {
     pipeline_stage?: string
+    pipeline_stage_id?: string
+    pipeline_id?: string
   }
 }
 
@@ -61,13 +64,20 @@ export const handler = wrapConnectHandler<OpportunityWorkflowWebhook, void, Scri
     )
     return
   }
+  const secrets = input.context.config.secrets as Secrets
+  const accessToken = secrets.privateIntegrationToken
   if (stageName) {
-    const workflowTarget = toTerrosStage(stageName, scriptConfig.stageMappings)
-    if (hasTerrosStageMapping(stageName, scriptConfig.stageMappings)) {
-      console.log(`Resolved pipeline stage ${stageName} to workflow stage ${workflowTarget}`)
+    const stageId = await getStageId(payload, scriptConfig, accessToken, locationId, contactId, stageName)
+    const stageIdTarget = stageId && toTerrosStageById(stageId, scriptConfig.stageIdMappings)
+    const workflowTarget = stageIdTarget || toTerrosStage(stageName, scriptConfig.stageMappings)
+    const stageLabel = stageId ? `${stageName} (${stageId})` : stageName
+    if (stageIdTarget) {
+      console.log(`Resolved pipeline stage ${stageLabel} to workflow stage ${workflowTarget} by stage ID`)
+    } else if (hasTerrosStageMapping(stageName, scriptConfig.stageMappings)) {
+      console.log(`Resolved pipeline stage ${stageLabel} to workflow stage ${workflowTarget}`)
     } else {
       console.warn(
-        `No stageMappings entry matched pipeline stage ${stageName}; using the GoHighLevel stage name as the Terros workflow stage`
+        `No stageMappings entry matched pipeline stage ${stageLabel}; using the GoHighLevel stage name as the Terros workflow stage`
       )
     }
 
@@ -102,8 +112,6 @@ export const handler = wrapConnectHandler<OpportunityWorkflowWebhook, void, Scri
   }
 
   try {
-    const secrets = input.context.config.secrets as Secrets
-    const accessToken = secrets.privateIntegrationToken
     const { notes: goHighLevelNotes } = await ghlApi<{ notes: GoHighLevelNote[] }>(
       accessToken,
       `/contacts/${contactId}/notes`
@@ -136,3 +144,29 @@ export const handler = wrapConnectHandler<OpportunityWorkflowWebhook, void, Scri
     )
   }
 })
+
+/**
+ * The GoHighLevel stage ID, from the payload when the workflow sends it, otherwise looked up only when ID mappings
+ * exist, so a name-only install makes no extra calls. A failed or ambiguous lookup must not block the stage write:
+ * it is logged and the stage is matched by name.
+ */
+async function getStageId(
+  payload: OpportunityWorkflowWebhook,
+  scriptConfig: ScriptConfig,
+  accessToken: string,
+  locationId: string,
+  contactId: string,
+  stageName: string
+): Promise<string | undefined> {
+  const stageId = readString(payload.customData?.pipeline_stage_id)
+  if (stageId || isEmpty(Object.keys(scriptConfig.stageIdMappings ?? {}))) return stageId
+  const pipelineId = readString(payload.customData?.pipeline_id)
+  try {
+    return await findMovedStageId(accessToken, locationId, contactId, stageName, pipelineId)
+  } catch (error) {
+    console.warn(
+      `Could not look up the GoHighLevel stage ID for pipeline stage ${stageName}, matching by name instead: ${error instanceof Error ? error.message : String(error)}`
+    )
+    return
+  }
+}

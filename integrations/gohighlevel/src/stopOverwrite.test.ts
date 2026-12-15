@@ -173,6 +173,77 @@ describe('Opportunity Webhook', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('No stageMappings entry matched pipeline stage Sat'))
     expect(fake.terros.accounts.get('Account.1')!.workflowStageName).toBe('Sat')
   })
+  test('a name-only install logs the same lines as before and makes no opportunity lookup', async () => {
+    fake.ghl.failNext.set('GET /opportunities', 500)
+    await hookOpportunity('Sat In GHL', { ...config, ...mappings })
+    const logged = vi.mocked(console.log).mock.calls.map((call) => String(call[0]))
+    expect(logged).toContain('Resolved pipeline stage Sat In GHL to workflow stage Sat')
+    expect(logged).toContain('Sent workflow stage Sat to Account.1 from GoHighLevel pipeline stage Sat In GHL')
+    expect(fake.ghl.failNext.size).toBe(1)
+  })
+
+  describe('matches by GoHighLevel stage ID', () => {
+    // Sat In GHL was renamed in GoHighLevel, so only its ID still matches.
+    const renamed = 'Sat Renamed'
+    const idConfig = { ...config, ...mappings, stageIdMappings: { 'st-sat': 'Sat', 'st-won': 'Sat' } }
+    const hookStage = (customData: Record<string, unknown>, cfg: Record<string, unknown> = idConfig) =>
+      opportunityWebhook(makeInput({ location: { id: LOCATION_ID }, contact_id: 'c-1', customData }, cfg))
+    const stage = () => fake.terros.accounts.get('Account.1')!.workflowStageName
+    const warnings = () => warn.mock.calls.map((call: unknown[]) => String(call[0]))
+
+    test('takes the stage ID from the payload without a lookup', async () => {
+      fake.ghl.failNext.set('GET /opportunities', 500)
+      await hookStage({ pipeline_stage: renamed, pipeline_stage_id: 'st-sat' })
+      expect(stage()).toBe('Sat')
+      expect(console.log).toHaveBeenCalledWith(
+        `Resolved pipeline stage ${renamed} (st-sat) to workflow stage Sat by stage ID`
+      )
+      expect(fake.ghl.failNext.size).toBe(1)
+    })
+
+    test.each(['st-sat', 'st-won'])('looks up the opportunity stage %s when the payload has no ID', async (stageId) => {
+      fake.addOpp('opp-1', 'c-1', stageId)
+      await hookStage({ pipeline_stage: renamed })
+      expect(stage()).toBe('Sat')
+      expect(warn).not.toHaveBeenCalled()
+    })
+
+    test('picks the opportunity whose stage carries the posted name when the contact has several', async () => {
+      fake.addOpp('opp-1', 'c-1', 'st-lead')
+      fake.addOpp('opp-2', 'c-1', 'st-won')
+      await hookStage(
+        { pipeline_stage: 'Closed Won' },
+        { ...config, stageIdMappings: { 'st-lead': 'Lead', 'st-won': 'Sat' } }
+      )
+      expect(stage()).toBe('Sat')
+    })
+
+    test('an ambiguous lookup warns and falls back to the name', async () => {
+      // Two pipelines with a stage of the same name, and an opportunity in each.
+      fake.ghl.otherPipelines.push({ id: 'pipe-2', locationId: LOCATION_ID, stages: [{ id: 'st-other', name: 'Sat' }] })
+      fake.addOpp('opp-1', 'c-1', 'st-sat')
+      fake.addOpp('opp-2', 'c-1', 'st-other', { pipelineId: 'pipe-2' })
+      await hookStage(
+        { pipeline_stage: 'Sat' },
+        { ...config, stageIdMappings: { 'st-sat': 'Lead', 'st-other': 'Closed Won' } }
+      )
+      expect(warnings()).toEqual([
+        expect.stringContaining('cannot tell which opportunity moved'),
+        expect.stringContaining('No stageMappings entry matched pipeline stage Sat'),
+      ])
+      expect(stage()).toBe('Sat')
+    })
+
+    test('a failed lookup warns, falls back to the name and never logs the token', async () => {
+      fake.ghl.failNext.set('GET /opportunities/search', 500)
+      await expect(hookStage({ pipeline_stage: 'Sat In GHL' })).resolves.toBeUndefined()
+      expect(warnings()).toEqual([expect.stringContaining('Could not look up the GoHighLevel stage ID')])
+      expect(stage()).toBe('Sat')
+      const output = [console.log, console.warn, console.error].flatMap((spy) => vi.mocked(spy).mock.calls).join('\n')
+      expect(output).not.toContain('TEST-TOKEN')
+    })
+  })
+
   describe('skips that are not errors', () => {
     const hook = (payload: Record<string, unknown>) => opportunityWebhook(makeInput(payload, config))
     const skipped = () => expect(fake.terrosWrites()).toEqual([])
