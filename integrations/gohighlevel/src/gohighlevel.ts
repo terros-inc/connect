@@ -224,3 +224,46 @@ export async function findOpportunity(
   }
   return response.opportunities[0]
 }
+
+/**
+ * The stage ID of the opportunity a stage-change webhook is about. The webhook names only the contact, so when the
+ * contact has several opportunities the one whose stage currently carries the posted name is taken. Throws when that
+ * does not single out one stage, so the caller can fall back to matching by name.
+ */
+export async function findMovedStageId(
+  accessToken: string,
+  locationId: string,
+  contactId: string,
+  stageName: string,
+  pipelineId: string | undefined
+): Promise<string> {
+  const search = new URLSearchParams({ location_id: locationId, contact_id: contactId, status: 'all', limit: '100' })
+  if (pipelineId) search.set('pipeline_id', pipelineId)
+  const { opportunities } = await ghlApi<{ opportunities: GoHighLevelOpportunity[] }>(
+    accessToken,
+    `/opportunities/search?${search}`
+  )
+  let candidates = opportunities
+  if (candidates.length > 1) {
+    const { pipelines } = await ghlApi<{ pipelines: GoHighLevelPipeline[] }>(
+      accessToken,
+      `/opportunities/pipelines?${new URLSearchParams({ locationId })}`
+    )
+    const stageNames = new Map(
+      pipelines.flatMap((pipeline) => pipeline.stages.map((stage) => [stage.id, normalizeText(stage.name)] as const))
+    )
+    candidates = candidates.filter(
+      (opportunity) =>
+        opportunity.pipelineStageId && stageNames.get(opportunity.pipelineStageId) === normalizeText(stageName)
+    )
+  }
+  const stageIds = [...new Set(candidates.flatMap((opportunity) => opportunity.pipelineStageId ?? []))]
+  const stageId = stageIds[0]
+  if (stageIds.length !== 1 || !stageId) {
+    throw Error(
+      `cannot tell which opportunity moved: contact ${contactId} has ${opportunities.length} opportunities` +
+        `${pipelineId ? ` in pipeline ${pipelineId}` : ''} in ${stageIds.length} stages that match "${stageName}"`
+    )
+  }
+  return stageId
+}

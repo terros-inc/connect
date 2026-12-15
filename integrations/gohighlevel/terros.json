@@ -75,6 +75,12 @@
           "description": "Optional. Key: a Terros workflow stage. Value: the GoHighLevel pipeline stage name. Outgoing (Account Sync): a key equal to the Terros stage NAME picks the GoHighLevel stage; with no match the Terros stage name is used as is. Incoming (Opportunity Webhook): the GoHighLevel stage name is looked up among the values and its key is sent to Terros, so use a Terros stage ID as the key (or a name listed in the workflow integration mappings). With no match the GoHighLevel stage name is sent, and Terros ignores it unless the workflow integration mappings know it."
         },
         {
+          "name": "stageIdMappings",
+          "type": "mapping",
+          "dataType": "None",
+          "description": "Optional, Opportunity Webhook only. Key: a GoHighLevel pipeline stage ID. Value: a Terros workflow stage ID. Checked before stageMappings and keeps working after the GoHighLevel stage is renamed. Several stage IDs may map to one Terros stage. The stage ID comes from customData.pipeline_stage_id when the workflow sends it, otherwise from the contact's opportunity in GoHighLevel."
+        },
+        {
           "name": "disabled",
           "type": "string",
           "description": "Kill switch. Type true to make this script do nothing. Blank or false: run normally. Any other text, including a typo, counts as true."

@@ -41,6 +41,8 @@ export class FakeApis {
         lastName: 'Sales',
       },
     ] as Json[],
+    /** Pipelines besides PIPELINE_ID, in the shape GET /opportunities/pipelines returns. */
+    otherPipelines: [] as Json[],
     /** "METHOD /path-prefix" -> status, one-shot */
     failNext: new Map<string, number>(),
     /** How reading an appointment by id behaves: normally, as missing (404), or as belonging to another contact. */
@@ -383,13 +385,13 @@ export class FakeApis {
       return {
         status: 200,
         json: {
-          pipelines: [{ id: PIPELINE_ID, locationId: LOCATION_ID, stages: GHL_STAGES }],
+          pipelines: [{ id: PIPELINE_ID, locationId: LOCATION_ID, stages: GHL_STAGES }, ...this.ghl.otherPipelines],
         },
       }
     }
     if (path === '/opportunities/search') {
       const opportunities = [...this.ghl.opps.values()].filter(
-        (o) => o.contactId === q.get('contact_id') && o.pipelineId === q.get('pipeline_id')
+        (o) => o.contactId === q.get('contact_id') && (!q.has('pipeline_id') || o.pipelineId === q.get('pipeline_id'))
       )
       return { status: 200, json: { opportunities } }
     }

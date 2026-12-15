@@ -43,6 +43,15 @@ export const configFields = {
       'Incoming (Opportunity Webhook): the GoHighLevel stage name is looked up among the values and its key is sent to Terros, so use a Terros stage ID as the key ' +
       '(or a name listed in the workflow integration mappings). With no match the GoHighLevel stage name is sent, and Terros ignores it unless the workflow integration mappings know it.',
   },
+  stageIdMappings: {
+    name: 'stageIdMappings',
+    type: 'mapping',
+    dataType: 'None',
+    description:
+      'Optional, Opportunity Webhook only. Key: a GoHighLevel pipeline stage ID. Value: a Terros workflow stage ID. ' +
+      'Checked before stageMappings and keeps working after the GoHighLevel stage is renamed. Several stage IDs may map to one Terros stage. ' +
+      "The stage ID comes from customData.pipeline_stage_id when the workflow sends it, otherwise from the contact's opportunity in GoHighLevel.",
+  },
   contactFieldMappings: {
     name: 'contactFieldMappings',
     type: 'mapping',
@@ -99,7 +108,7 @@ export const scriptFieldNames = {
     'disabled',
     'dryRun',
   ],
-  opportunityWebhook: ['locationId', 'stageMappings', 'disabled', 'dryRun'],
+  opportunityWebhook: ['locationId', 'stageMappings', 'stageIdMappings', 'disabled', 'dryRun'],
   appointmentSync: ['locationId', 'calendarId', 'alertWebhookUrl', 'alertRecipients', 'disabled', 'dryRun'],
   appointmentWebhook: ['locationId', 'calendarId', 'disabled', 'dryRun'],
 } as const satisfies Record<string, readonly FieldName[]>
