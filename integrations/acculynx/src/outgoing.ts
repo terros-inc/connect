@@ -491,6 +491,7 @@ async function findOrCreateJob(
   const existing = contact.existed ? await findEarlierJob(account, contact.id, accuLynx) : undefined
   if (existing?.referenced) {
     console.log(`Reusing AccuLynx job ${existing.id} created earlier for account ${account.id}`)
+    await assignCompanyRepresentative(account, existing.id, accuLynx)
     return existing.id
   }
 
@@ -506,7 +507,44 @@ async function findOrCreateJob(
 
   // The webhook finds the account through this reference, so a failure here fails the delivery before linking.
   await accuLynx.createJobExternalReference(jobId, account.id)
+  await assignCompanyRepresentative(account, jobId, accuLynx)
   return jobId
+}
+
+async function assignCompanyRepresentative(
+  account: AccountWebhookData,
+  jobId: string,
+  accuLynx: AccuLynxClient
+): Promise<void> {
+  const rep = account.owner
+  if (!rep) {
+    console.log(`Leaving AccuLynx job ${jobId} unassigned: account ${account.id} has no sales rep`)
+    return
+  }
+  const email = rep.email?.trim()
+  if (!email) {
+    console.log(`Leaving AccuLynx job ${jobId} unassigned: account ${account.id}'s sales rep has no email`)
+    return
+  }
+
+  try {
+    const normalizedEmail = email.toLowerCase()
+    const user = (await accuLynx.listUsers()).find(
+      (candidate) => candidate.email?.trim().toLowerCase() === normalizedEmail
+    )
+    if (!user?.id) {
+      console.log(`Leaving AccuLynx job ${jobId} unassigned: no active AccuLynx user matches the sales rep email`)
+      return
+    }
+    await accuLynx.assignJobCompanyRepresentative(jobId, user.id)
+    console.log(`Assigned AccuLynx company representative ${user.id} to job ${jobId}`)
+  } catch (error) {
+    // The job and its retry-safe external reference already exist, so assignment must never turn a retry into a
+    // duplicate job or keep the completed create from being linked back to Terros.
+    console.log(
+      `Leaving AccuLynx job ${jobId} unassigned after representative assignment failed: ${error instanceof Error ? error.message : String(error)}`
+    )
+  }
 }
 
 // The job an earlier attempt created on this account's contact, if one can be proven. People can add more jobs to the

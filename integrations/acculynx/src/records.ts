@@ -7,6 +7,7 @@ export type AccuLynxSendConfig = {
   recordType?: string
   contactTypeId?: string
   leadSourceId?: string
+  jobCategoryId?: number | string
   accountFilterField?: string
   accountFilterValues?: string
   triggerStages?: string
@@ -138,10 +139,16 @@ export function toAccuLynxJob(
   const address = account.address
   const country = getAddressCountry(address?.country, config.addressCountry)
   const hasFullAddress = address?.line1 && address.locality && address.countrySubd && address.postal1 && country
+  const configuredCategory = String(config.jobCategoryId ?? '').trim()
+  const jobCategoryId = configuredCategory ? Number(configuredCategory) : undefined
+  if (jobCategoryId !== undefined && !Number.isInteger(jobCategoryId)) {
+    throw Error(`jobCategoryId must be a numeric AccuLynx job category ID, got "${config.jobCategoryId}"`)
+  }
 
   return removeEmpty({
     contact: { id: contactId },
     leadSource: config.leadSourceId ? { id: config.leadSourceId } : undefined,
+    jobCategory: jobCategoryId === undefined ? undefined : { id: jobCategoryId },
     // AccuLynx requires street, city, state, country and ZIP together. Older Account webhooks omitted country, so
     // the install setting remains the fallback when the webhook does not carry a valid code.
     locationAddress: hasFullAddress

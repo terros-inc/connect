@@ -18,6 +18,7 @@ Install the app once per AccuLynx location ([Locations and API keys](#locations-
    - `recordType` (required): pick `contact` or `job`.
    - `contactTypeId` (optional): AccuLynx contact type ID for new contacts. When blank, Send lists the location's contact types and uses the default named `Customer` (case-insensitive), or the first default returned when no default is named Customer. Send stops before creating anything if no default is available.
    - `leadSourceId` (optional): AccuLynx lead source ID for new jobs.
+   - `jobCategoryId` (optional): numeric ID of the AccuLynx job category for new jobs. Find the ID in the location's job categories (`GET /company-settings/job-file-settings/job-categories`). Blank leaves the category unset, including on existing installs upgraded without re-saving.
    - `triggerStages` (optional): comma-separated Terros stage IDs (`S.*`) at which accounts are sent. IDs remain stable when a stage is renamed and are recommended for new configuration. Existing stage-name values remain supported and match case-insensitively after trimming. Blank preserves the previous behavior of sending at any stage.
    - `accountFilterField`, `accountFilterValues`: which accounts this location sends; needed with more than one location. For a team field (`owner.teamIds`, `owner.memberOf`, `teamId`, or `team`), an assigned account `teamId` is matched by itself. If the account has no assigned team, the configured field is used as the fallback. A list field matches when any team ID or name exactly matches a configured value.
    - `addressCountry` (optional): pick `US` or `CA` as the fallback country for Account webhooks that omit country. Send itself accepts any two-letter code, ignoring case and surrounding whitespace, so an install that saved another code as text (such as `MX`) keeps using it after an upgrade until the setting is changed.
@@ -45,6 +46,8 @@ AccuLynx API keys are created per location by an AccuLynx admin (Account Setting
 - **Webhook:** each install has its own AccuLynx subscription ([Install and configure](#install-and-configure), step 5), and `subscriptionId` makes it refuse other subscriptions' events.
 
 Job addresses: AccuLynx needs a country with every job address. Account webhooks historically omitted country; Send now uses the webhook country when present and falls back to the install's `addressCountry` (such as `US` or `CA`) when it is missing. When neither source has a valid two-letter code, jobs are created with no address rather than a guessed country. Send never fills AccuLynx `street2`, the apartment or unit line, on a contact or job: Terros address `line2` is the "City, ST ZIP" line, and Account webhooks do not carry the unit number.
+
+For each newly created job, Send matches the Terros account's sales rep to an active AccuLynx user by email, ignoring case and surrounding whitespace, then assigns that user as the job's company representative. A missing rep, missing rep email, or unmatched email leaves the job unassigned and is logged. Assignment happens after the retry-safe job reference is created; an assignment failure is logged without losing or duplicating the job.
 
 ## Test mode and send confirmation
 
@@ -87,13 +90,13 @@ A delivery can fail partway and be retried, so Send looks for what an earlier at
 
    Otherwise no job is provably this account's, and Send creates a new one rather than link a job of unknown origin.
 
-3. A new or unreferenced job gets the `Terros` reference. A failure here fails the delivery.
+3. A new or unreferenced job gets the `Terros` reference. A failure here fails the delivery. Send then tries to assign the email-matched company representative; a failure there is logged and the delivery continues because the referenced job is already safe to reuse.
 
 `externalLeadId` and the first sync snapshot are saved on the account last, so a linked account always has its reference and a failed save is repaired by the retry without a second contact or job.
 
 ## Rate limit
 
-AccuLynx allows 10 requests per second per key. Every call waits for a slot in a per-key one-second window, and a `429` is retried up to three times after `Retry-After` (capped at 5 seconds). The window is shared by runs in the same runtime only; separate runtimes do not coordinate. A Send run makes up to four contact searches, then a job list and one reference lookup per job on a contact found again, then up to two creates. A Webhook run makes up to four requests for a linked job (milestone, references, representative, and representative user) or five for an unlinked upsert (plus the job).
+AccuLynx allows 10 requests per second per key. Every call waits for a slot in a per-key one-second window, and a `429` is retried up to three times after `Retry-After` (capped at 5 seconds). The window is shared by runs in the same runtime only; separate runtimes do not coordinate. A Send run makes up to four contact searches, then a job list and one reference lookup per job on a contact found again, up to two creates, and for a job whose account has a rep email, one or more user-list pages plus the representative assignment. A Webhook run makes up to four requests for a linked job (milestone, references, representative, and representative user) or five for an unlinked upsert (plus the job).
 
 ## Linking jobs and accounts
 

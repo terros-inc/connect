@@ -137,6 +137,7 @@ describe('sendAccount', () => {
       zipCode: '62701',
     })
     expect(calls[2]!.body).toMatchObject({ contact: { id: 'contact-1' } })
+    expect(calls[2]!.body).not.toHaveProperty('jobCategory')
     expect((calls[2]!.body as { locationAddress: unknown }).locationAddress).toEqual({
       street1: '1 Main St',
       city: 'Springfield',
@@ -146,6 +147,80 @@ describe('sendAccount', () => {
     })
     expect(calls[3]!.body).toEqual({ jobId: 'job-1', source: 'Terros', projectId: 'Account.example' })
     expect(updates).toEqual([{ account: { accountId: 'Account.example', externalLeadId: 'job-1' } }])
+  })
+
+  // Prevents a case-only email difference from leaving a created job unassigned, and verifies the configured
+  // category reaches the create request rather than being mistaken for a later update setting. The second page
+  // also prevents larger AccuLynx companies from matching only their first 25 active users.
+  test('creates a categorized job and assigns the email-matched company representative', async () => {
+    const firstPage = Array.from({ length: 25 }, (_, index) => ({
+      id: `other-${index}`,
+      email: `other${index}@example.test`,
+    }))
+    const { client, calls } = fakeAccuLynx({
+      ...created,
+      'GET /users?pageSize=25&pageStartIndex=0': { body: { items: firstPage } },
+      'GET /users?pageSize=25&pageStartIndex=25': {
+        body: { items: [{ id: 'user-1', email: ' USER@EXAMPLE.TEST ' }] },
+      },
+      'POST /jobs/job-1/representatives/company': { status: 204 },
+    })
+
+    await sendAccount(
+      account({ owner: owner({ email: 'user@example.test' }) }),
+      { recordType: 'job', jobCategoryId: 12 },
+      client,
+      fakeTerros().terros
+    )
+
+    expect(calls.find((call) => call.path === '/jobs')?.body).toMatchObject({ jobCategory: { id: 12 } })
+    expect(calls.filter((call) => call.path === '/users').map((call) => call.query)).toEqual([
+      '?pageSize=25&pageStartIndex=0',
+      '?pageSize=25&pageStartIndex=25',
+    ])
+    expect(calls.find((call) => call.path.endsWith('/representatives/company'))?.body).toEqual({ id: 'user-1' })
+  })
+
+  // These incomplete mappings are normal configuration/data states and must not prevent the already-created job
+  // from being linked back to Terros.
+  test.each([
+    ['the account has no rep', undefined, undefined],
+    ['the rep has no email', owner({ email: undefined }), undefined],
+    ['no AccuLynx user matches', owner(), { body: { items: [{ id: 'user-2', email: 'other@example.test' }] } }],
+  ])('creates the job without a representative when %s', async (_case, accountOwner, usersReply) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const replies = usersReply ? { ...created, 'GET /users': usersReply } : created
+    const { client, calls } = fakeAccuLynx(replies)
+    const { terros, updates } = fakeTerros()
+
+    await sendAccount(account({ owner: accountOwner }), { recordType: 'job' }, client, terros)
+
+    expect(calls.some((call) => call.path.endsWith('/representatives/company'))).toBe(false)
+    expect(updates).toEqual([{ account: { accountId: 'Account.example', externalLeadId: 'job-1' } }])
+    expect(log.mock.calls.flat().join(' ')).toContain('unassigned')
+    log.mockRestore()
+  })
+
+  // A rejected assignment happens after the durable external reference and must not discard the job or make the
+  // whole delivery retry its create path.
+  test('links the created job when representative assignment fails', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const { client, calls } = fakeAccuLynx({
+      ...created,
+      'GET /users': { body: { items: [{ id: 'user-1', email: 'user@example.test' }] } },
+      'POST /jobs/job-1/representatives/company': { status: 500 },
+    })
+    const { terros, updates } = fakeTerros()
+
+    await sendAccount(account({ owner: owner() }), { recordType: 'job' }, client, terros)
+
+    expect(calls.filter((call) => call.path === '/jobs')).toHaveLength(1)
+    expect(calls.findIndex((call) => call.path === '/jobs/external-references')).toBeLessThan(
+      calls.findIndex((call) => call.path.endsWith('/representatives/company'))
+    )
+    expect(updates).toEqual([{ account: { accountId: 'Account.example', externalLeadId: 'job-1' } }])
+    expect(log.mock.calls.flat().join(' ')).toContain('representative assignment failed')
+    log.mockRestore()
   })
 
   test("recordType 'contact' links the contact and creates no job", async () => {
