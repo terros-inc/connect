@@ -42,6 +42,7 @@ function world(options: { stLatencyMs?: number; terrosLatencyMs?: number } = {})
   // Fails the next save of a job link (`tenantId:jobId`) into the account field, whatever claim writes come first.
   let failNextLinkSave = false
   let perKeySaveOff = false
+  let claimNotAuthorized = false
   const logs: string[] = []
   const sleep = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms))
   const terros = (route: string, body: any) => {
@@ -57,6 +58,9 @@ function world(options: { stLatencyMs?: number; terrosLatencyMs?: number } = {})
     if (route === 'account/get') return Response.json({ type: 'success', account: structuredClone(account) })
     if (route === 'account/update') {
       const update = body.account
+      if (body.onlyIfCustomField && claimNotAuthorized) {
+        return Response.json({ type: 'error', error: 'NotAuthorized', message: 'cannot view the field' })
+      }
       if (body.onlyIfCustomField && perKeySaveOff) {
         return Response.json({ type: 'error', error: 'InvalidRequest', message: 'refused for any reason' })
       }
@@ -141,6 +145,7 @@ function world(options: { stLatencyMs?: number; terrosLatencyMs?: number } = {})
     terrosCalls,
     failNextLinkSave: () => (failNextLinkSave = true),
     turnOffPerKeySave: () => (perKeySaveOff = true),
+    denyClaimView: () => (claimNotAuthorized = true),
     logs,
     deliver,
     jobCreates,
@@ -213,6 +218,16 @@ it('a company whose per-key save is off gets no job and a warning, whatever the 
   expect(w.st.customers).toHaveLength(0)
   expect(w.account.customFields[LINK_FIELD]).toBeUndefined()
   expect(w.logs.some((line) => line.includes('SERVICETITAN_CLAIM_UNAVAILABLE'))).toBe(true)
+})
+
+it('a claim refused as NotAuthorized fails the run once and creates no job', async () => {
+  const w = world()
+  captureLogs(w)
+  w.denyClaimView()
+  await expect(w.deliver('add')).rejects.toThrow()
+  expect(w.terrosCalls.filter((call) => call.body.onlyIfCustomField)).toHaveLength(1)
+  expect(w.st.jobs.size).toBe(0)
+  expect(w.st.customers).toHaveLength(0)
 })
 
 it('two overlapping deliveries after the closer changes leave one active job', async () => {
