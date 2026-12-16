@@ -61,12 +61,29 @@ export function currentEntry(history: WorkflowHistoryItem[] | undefined, stageId
 // entry (workflowState.previousStageId and stageEnteredAt, which sales adds to the account webhook): a save that kept
 // the stage names itself as the previous stage, and a stale delivery names an earlier entry. Both are checked against
 // the stored entry, never against the clock.
-export type DeliveredState = { stageId?: string; previousStageId?: string; stageEnteredAt?: number }
+export type DeliveredState = { stageId?: string; previousStageId?: string; stageEnteredAt?: string | number }
+
+// Sales sends the entry as an ISO time with an offset; the stored entry is the history item's epoch milliseconds.
+const enteredAtMs = (value: string | number): number => (typeof value === 'number' ? value : Date.parse(value))
 
 type Stored = { account: AccountData; inStage: boolean; record: string; entry: string | undefined }
 
-async function readStored(terros: Terros, accountId: AccountId, trigger: Trigger): Promise<Stored> {
-  const { account } = await terros.account.get({ accountId })
+// The strongly consistent read option of account/get. The name is a placeholder until sales publishes it, and this is
+// the only place it appears. A server that does not know the option would ignore it and answer from a replica that can
+// lag a stage move, so the answer must say it was consistent (CONSISTENT_ANSWER) or the read counts as failed.
+export const CONSISTENT_READ_OPTION = 'consistent'
+export const CONSISTENT_ANSWER = 'consistent'
+
+async function readStored(terros: Terros, accountId: AccountId, trigger: Trigger, consistent = false): Promise<Stored> {
+  const input = { accountId, ...(consistent ? { [CONSISTENT_READ_OPTION]: true } : {}) }
+  const answer = (await terros.account.get(input as { accountId: AccountId })) as { account: AccountData } & Record<
+    string,
+    unknown
+  >
+  if (consistent && answer[CONSISTENT_ANSWER] !== true) {
+    throw new Error('the account read was not answered as a consistent read')
+  }
+  const { account } = answer
   const record = account.customFields?.[trigger.claimFieldId]
   return {
     account,
@@ -145,7 +162,12 @@ export async function enter(
   trigger: Trigger
 ): Promise<{ skip: string; notSent?: true } | { entry: string; account: AccountData }> {
   if (delivered?.stageId !== trigger.stageId) return { skip: `stage ${delivered?.stageId} is not the trigger stage` }
-  if (!delivered.previousStageId || delivered.stageEnteredAt === undefined || delivered.stageEnteredAt === null) {
+  if (
+    !delivered.previousStageId ||
+    delivered.stageEnteredAt === undefined ||
+    delivered.stageEnteredAt === null ||
+    delivered.stageEnteredAt === ''
+  ) {
     return {
       notSent: true,
       skip:
@@ -169,7 +191,7 @@ export async function enter(
     }
   }
   if (handled(stored.record, stored.entry)) return { skip: `already handled (${stored.record})` }
-  if (String(delivered.stageEnteredAt) !== stored.entry) {
+  if (enteredAtMs(delivered.stageEnteredAt) !== Number(stored.entry)) {
     return {
       skip: `the delivery is for an entry (${delivered.stageEnteredAt}) other than the current one (${stored.entry})`,
     }
@@ -218,7 +240,7 @@ export async function claim(
   // The save carries no stage condition, so the account is read once more. A read that fails or does not show the
   // claim cannot tell a stale read from a replaced claim, so the claim is given back (a save that applies only while
   // the field still holds this token) and nothing is sent.
-  const after = await readStored(terros, accountId, trigger).catch(() => undefined)
+  const after = await readStored(terros, accountId, trigger, true).catch(() => undefined)
   const verified = after?.record === token && after.inStage && after.entry === observedEntry
   if (!verified) {
     await release(terros, accountId, trigger, token, observedEntry)

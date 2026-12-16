@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { type AccountId, type AccountWebhookData, PermanentError } from '@terros-inc/sdk'
-import { ATOMIC_UNAVAILABLE_CODE } from './claim.ts'
+import { ATOMIC_UNAVAILABLE_CODE, CONSISTENT_READ_OPTION } from './claim.ts'
 import { sendAccount, type DocusignDeps } from './outgoing.ts'
 
 // Intent: TECH-9189 — an envelope is sent only when the account enters the trigger stage, once.
@@ -59,9 +59,13 @@ function fakeTerros(stageId: string, record?: string) {
     record: () => stored.customFields[FIELD] as string | undefined,
     terros: {
       account: {
-        get: async () => {
+        get: async (input?: { consistent?: boolean }) => {
           await Promise.resolve()
-          return { type: 'success', account: structuredClone(stored) }
+          return {
+            type: 'success',
+            account: structuredClone(stored),
+            ...(input?.consistent ? { consistent: true } : {}),
+          }
         },
         update: async (input: {
           account: { customFieldsPatch: Record<string, string | null> }
@@ -123,7 +127,7 @@ const entering = (
     workflowState: {
       ...data.workflowState,
       previousStageId: 'S.before',
-      stageEnteredAt: t.stored.workflowHistory.at(-1)?.timestamp,
+      stageEnteredAt: new Date(t.stored.workflowHistory.at(-1)?.timestamp ?? T0).toISOString(),
       ...state,
     },
   }) as unknown as AccountWebhookData
@@ -183,9 +187,52 @@ describe('send once', () => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()
     const earlier = T0 - 5000
-    await sendAccount(entering(webhook(TRIGGER), t, { stageEnteredAt: earlier }), config, secrets, t.terros, d.deps)
+    await sendAccount(
+      entering(webhook(TRIGGER), t, { stageEnteredAt: new Date(earlier).toISOString() }),
+      config,
+      secrets,
+      t.terros,
+      d.deps
+    )
     expect(d.attempts.posts).toBe(0)
     expect(t.writes).toEqual([])
+  })
+
+  // Intent: the check after the claim must see the current stage, so it asks for the strongly consistent read; a server
+  // that does not answer as one (it ignored the option) or a read that fails sends nothing.
+  test('the stage check after the claim asks for a consistent read', async () => {
+    const t = fakeTerros(TRIGGER)
+    const api = t.terros as unknown as { account: { get: (input: Record<string, unknown>) => Promise<unknown> } }
+    const get = vi.spyOn(api.account, 'get')
+    await run(webhook(TRIGGER), t, fakeDocusign())
+    const asked = get.mock.calls.filter(([input]) => input[CONSISTENT_READ_OPTION] === true)
+    expect(asked).toHaveLength(1)
+  })
+
+  test.each([
+    [
+      'does not honor the option',
+      async (get: (i: never) => Promise<unknown>, i: never) => {
+        const { consistent: _ignored, ...answer } = (await get(i)) as Record<string, unknown>
+        return answer
+      },
+    ],
+    [
+      'fails',
+      async () => {
+        throw new Error('read failed')
+      },
+    ],
+  ])('a consistent read that %s releases the claim and sends nothing', async (_name, behave) => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const api = t.terros as unknown as { account: { get: (input: Record<string, unknown>) => Promise<unknown> } }
+    const get = api.account.get
+    api.account.get = async (input) =>
+      input[CONSISTENT_READ_OPTION] ? behave(get as never, input as never) : get(input)
+    await run(webhook(TRIGGER), t, d)
+    expect(d.attempts.posts).toBe(0)
+    expect(t.record()).toMatch(new RegExp(`^released:${T0}:`))
   })
 
   // Intent: when the account cannot be saved atomically the claim is not made and nothing is sent, and the log says why.
