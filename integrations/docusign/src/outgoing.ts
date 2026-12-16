@@ -8,7 +8,7 @@ import {
   PermanentError,
   wrapConnectHandler,
 } from '@terros-inc/sdk'
-import { attemptKey, claim as claimAccount, enter, readTrigger, settle, type Terros } from './claim.ts'
+import { attemptKey, claim as claimAccount, enter, readTrigger, release, settle, type Terros } from './claim.ts'
 
 type EnvelopeResult = { envelopeId: string; status: string }
 
@@ -67,10 +67,8 @@ export async function sendAccount(
     return
   }
 
-  // The recipients and tab values come from the stored account that gave this entry, not from the delivery: a delivery
-  // that waited in the queue holds the data of an earlier entry.
-  const data = webhookShape(account.id, entry.account)
-
+  // Recipients and tab values come from the stored account, never from the delivery: a delivery that waited in the
+  // queue holds the data of an earlier save.
   const { dsIntegrationKey, dsUserId, dsPrivateKey } = secrets
   if (!dsIntegrationKey) throw new IntegrationError('Missing Docusign auth secret: dsIntegrationKey')
   if (!dsUserId) throw new IntegrationError('Missing Docusign auth secret: dsUserId')
@@ -83,41 +81,44 @@ export async function sendAccount(
   if (!templateId) throw Error('Missing Docusign script config: templateId')
   if (!signerRoleName) throw Error('Missing Docusign script config: signerRoleName')
 
-  const fieldMappings = scriptConfig.fieldMappings ?? {}
-  const recipient: Record<string, string | undefined> = {}
-  const textTabs: { tabLabel: string; value: string; locked: string }[] = []
-  for (const [fieldRef, target] of Object.entries(fieldMappings)) {
-    const value = resolveField(data, fieldRef)
-    if (target.startsWith('signer.') || target.startsWith('cc.')) {
-      recipient[target] = value
-    } else {
-      textTabs.push({ tabLabel: target, value: value || '', locked: 'true' })
+  // Built once now so a missing signer fails before any token or claim, and again from the account read back after the
+  // claim, which is what the envelope carries: a value corrected or removed while signing in is not sent stale.
+  const buildRoles = (stored: AccountData) => {
+    const shaped = webhookShape(account.id, stored)
+    const recipient: Record<string, string | undefined> = {}
+    const textTabs: { tabLabel: string; value: string; locked: string }[] = []
+    for (const [fieldRef, target] of Object.entries(scriptConfig.fieldMappings ?? {})) {
+      const value = resolveField(shaped, fieldRef)
+      if (target.startsWith('signer.') || target.startsWith('cc.')) {
+        recipient[target] = value
+      } else {
+        textTabs.push({ tabLabel: target, value: value || '', locked: 'true' })
+      }
     }
+    const signerEmail = recipient['signer.email']
+    if (!signerEmail) {
+      console.log(`Missing signer.email mapping for account ${accountId}`)
+      throw Error('Missing signer.email mapping')
+    }
+    const roles: Record<string, unknown>[] = [
+      {
+        roleName: signerRoleName,
+        email: signerEmail,
+        name: recipient['signer.name'] || signerRoleName,
+        tabs: { textTabs },
+      },
+    ]
+    const ccEmail = recipient['cc.email']
+    if (scriptConfig.ccRoleName && ccEmail) {
+      roles.push({
+        roleName: scriptConfig.ccRoleName,
+        email: ccEmail,
+        name: recipient['cc.name'] || scriptConfig.ccRoleName,
+      })
+    }
+    return roles
   }
-
-  const signerEmail = recipient['signer.email']
-  if (!signerEmail) {
-    console.log(`Missing signer.email mapping for account ${accountId}`)
-    throw Error('Missing signer.email mapping')
-  }
-
-  const templateRoles: Record<string, unknown>[] = [
-    {
-      roleName: signerRoleName,
-      email: signerEmail,
-      name: recipient['signer.name'] || signerRoleName,
-      tabs: { textTabs },
-    },
-  ]
-
-  const ccEmail = recipient['cc.email']
-  if (scriptConfig.ccRoleName && ccEmail) {
-    templateRoles.push({
-      roleName: scriptConfig.ccRoleName,
-      email: ccEmail,
-      name: recipient['cc.name'] || scriptConfig.ccRoleName,
-    })
-  }
+  buildRoles(entry.account)
 
   // Getting a token creates nothing, so it can fail and be retried before the account is claimed.
   const assertion = buildJwt(dsAuthServer, dsIntegrationKey, dsUserId, dsPrivateKey)
@@ -142,6 +143,13 @@ export async function sendAccount(
     return
   }
   const { token } = claim
+  let templateRoles: Record<string, unknown>[]
+  try {
+    templateRoles = buildRoles(claim.account)
+  } catch (error) {
+    await release(terros, account.id, trigger, token, entry.entry)
+    throw error
+  }
   const claimedEntry = entry.entry
   const attempt = attemptKey(account.id, claimedEntry)
 
@@ -284,9 +292,7 @@ async function findEnvelope(
 // Error codes Docusign documents for a request it rejected before creating anything. Any other code, or an answer
 // that is not Docusign's error object, does not say nothing was created.
 const REFUSAL_CODES = new Set([
-  'INVALID_REQUEST_BODY',
   'INVALID_EMAIL_ADDRESS_FOR_RECIPIENT',
-  'TEMPLATE_ID_INVALID',
   'USER_AUTHENTICATION_FAILED',
   'AUTHORIZATION_INVALID_TOKEN',
   'USER_LACKS_PERMISSIONS',
@@ -303,15 +309,16 @@ function isStructuredRefusal(body: string): boolean {
 }
 
 // The account as the webhook shapes it, from the stored account alone: nothing of the delivery is mixed in, so a
-// value cleared since the delivery stays cleared and every mapped value comes from the read that gave the entry.
-// Only the resident, the address and custom fields can be mapped.
+// value cleared since the delivery stays cleared. The stored account's own fields (owner, closer and the rest) stay
+// readable under their names, and the webhook's names for the resident, address and custom fields are laid over them.
 function webhookShape(accountId: AccountData['accountId'], stored: AccountData): AccountWebhookData {
   return {
+    ...stored,
     id: accountId,
     resident: stored.resident,
     address: stored.location as AccountWebhookData['address'],
     customFieldMap: stored.customFields,
-  } as AccountWebhookData
+  } as unknown as AccountWebhookData
 }
 
 function resolveField(account: AccountWebhookData, ref: string): string | undefined {

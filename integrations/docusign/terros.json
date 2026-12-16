@@ -55,7 +55,7 @@
           "name": "fieldMappings",
           "type": "mapping",
           "dataType": "Account",
-          "description": "Map a Terros account field (CF.*, resident.*, or address.*, such as resident.email) to a Docusign target: signer.email, signer.name, cc.email, cc.name, or a template tab Data Label"
+          "description": "Map a Terros account field (CF.* or a dotted path of the stored account, such as resident.email or owner.email) to a Docusign target: signer.email, signer.name, cc.email, cc.name, or a template tab Data Label"
         }
       ],
       "authSchema": {

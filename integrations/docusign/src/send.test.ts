@@ -101,9 +101,9 @@ function fakeDocusign(envelopeStatus: 'ok' | number | 'network' | 'opaque404' | 
       if (envelopeStatus === 'ok') return Response.json({ envelopeId: `env-${envelopes.length}`, status: 'sent' })
       if (envelopeStatus === 'unconfirmed') return Response.json({ envelopeId: 'env-draft', status: 'created' })
       if (envelopeStatus === 'opaque404') return new Response('{}', { status: 404 })
-      if (envelopeStatus === 'unknownCode') return Response.json({ errorCode: 'SOMETHING_NEW' }, { status: 400 })
+      if (envelopeStatus === 'unknownCode') return Response.json({ errorCode: 'TEMPLATE_ID_INVALID' }, { status: 400 })
       // Docusign's own refusals carry an errorCode; a 5xx does not.
-      const body = envelopeStatus < 500 ? { errorCode: 'TEMPLATE_ID_INVALID', message: 'example' } : {}
+      const body = envelopeStatus < 500 ? { errorCode: 'USER_LACKS_PERMISSIONS', message: 'example' } : {}
       return Response.json(body, { status: envelopeStatus })
     }) as typeof fetch,
   }
@@ -283,6 +283,43 @@ describe('send once', () => {
     await run(webhook(TRIGGER), t, d)
     expect(t.stored.workflowStageId).toBe(PENDING)
     expect(d.attempts.posts).toBe(0)
+  })
+
+  // Intent: the envelope carries what the account holds when the claim is confirmed, not what it held before sign-in.
+  test.each([
+    { name: 'corrected', email: 'new@example.test', posts: 1 },
+    { name: 'removed', email: undefined, posts: 0 },
+  ])('a signer email $name while Docusign sign-in ran is read again for the envelope', async ({ email, posts }) => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const slow: DocusignDeps = {
+      ...d.deps,
+      fetch: (async (url: string, init: RequestInit) => {
+        if (String(url).endsWith('/oauth/token')) t.stored.resident = { firstName: 'Pat', email }
+        return d.deps.fetch(url as never, init)
+      }) as typeof fetch,
+    }
+    const result = sendAccount({ ...webhook(TRIGGER), updatedAt: savedAt(t) }, config, secrets, t.terros, slow)
+    if (posts) await result
+    else await expect(result).rejects.toThrow('Missing signer.email mapping')
+    expect(d.attempts.posts).toBe(posts)
+    if (posts) expect(d.envelopes[0]).toMatchObject({ templateRoles: [{ email: 'new@example.test' }] })
+    else expect(t.record()).toMatch(new RegExp(`^released:${T0}:`))
+  })
+
+  // Intent: the fix changes when Send runs, not what it can map; dotted fields of the stored account stay readable.
+  test('a mapping to another field of the stored account, such as the owner, still works', async () => {
+    const t = fakeTerros(TRIGGER)
+    t.stored.owner = { email: 'rep@example.test' }
+    const d = fakeDocusign()
+    await sendAccount(
+      { ...webhook(TRIGGER), updatedAt: savedAt(t) },
+      { ...config, ccRoleName: 'Rep', fieldMappings: { ...config.fieldMappings, 'owner.email': 'cc.email' } },
+      secrets,
+      t.terros,
+      d.deps
+    )
+    expect(d.envelopes[0]).toMatchObject({ templateRoles: [{}, { roleName: 'Rep', email: 'rep@example.test' }] })
   })
 
   test('entering the trigger stage creates one envelope and records it', async () => {

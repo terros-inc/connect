@@ -157,7 +157,7 @@ export async function enter(
   return { entry: stored.entry, account: stored.account }
 }
 
-export type Claim = { token: string } | { skip: string }
+export type Claim = { token: string; account: AccountData } | { skip: string }
 
 // The record is read again here because the delivery may have waited, for a Docusign token, since enter: another
 // delivery may have settled the entry since. The entry first observed stays the one claimed: if the account entered
@@ -189,17 +189,28 @@ export async function claim(
   const after = await readStored(terros, accountId, trigger).catch(() => undefined)
   const verified = after?.record === token && after.inStage && after.entry === observedEntry
   if (!verified) {
-    // The record says released rather than going back to what it was, so an undo to this entry cannot make it send later.
-    const released = `released:${observedEntry}:${new Date().toISOString()}`
-    await settle(terros, accountId, trigger, token, released, 'releasing the claim failed', async () => {})
+    await release(terros, accountId, trigger, token, observedEntry)
     return {
       skip: after
         ? 'the claim was not confirmed, or the account left the trigger stage or entered it again while it was claimed'
         : 'the claim could not be confirmed by reading the account back',
     }
   }
-  return { token }
+  return { token, account: after.account }
 }
+
+// Gives a claim back, only while the field still holds it. The record says released rather than going back to what
+// it was, so an undo to this entry cannot make it send later.
+export const release = (terros: Terros, accountId: AccountId, trigger: Trigger, token: string, entry: string) =>
+  settle(
+    terros,
+    accountId,
+    trigger,
+    token,
+    `released:${entry}:${new Date().toISOString()}`,
+    'releasing the claim failed',
+    async () => {}
+  )
 
 // Replaces this delivery's claim with its outcome, in one save that applies only while the field still holds the
 // claim token, so a slow send never overwrites a newer entry's record: on a Conflict it leaves the record alone. A
