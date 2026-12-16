@@ -92,8 +92,7 @@ export async function enter(
       skip:
         `the agreement was NOT sent: the account is in the trigger stage, but its workflow history does not end there ` +
         '(a backdated move, a history written by a caller, or the legacy status path), so Send cannot tell which entry ' +
-        'this is and sends nothing rather than risk a second envelope. Moving the account out of the trigger stage and ' +
-        'back in sends it',
+        'this is and sends nothing rather than risk a second envelope',
     }
   }
   if (handled(stored.record, stored.entry)) return { skip: `already handled (${stored.record})` }
