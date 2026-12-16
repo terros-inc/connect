@@ -5,7 +5,7 @@ import {
   type WebhookPayload,
   wrapConnectHandler,
 } from '@terros-inc/sdk'
-import { addLead } from './api'
+import { addLead, findLeadId } from './api'
 import type { SalesforceLeadAddRequest } from './model'
 
 type ResidentDetails = {
@@ -50,25 +50,31 @@ export const handler = wrapConnectHandler<WebhookAccount, void, SalesforceScript
     return
   }
 
-  console.log(`Creating Salesforce lead for account ${payload.data.id}`)
-  const response = await addLead({ clientId, clientSecret, url }, leadInput)
-  console.log(`Created Salesforce lead ${response.id} for account ${payload.data.id}`)
+  const salesforce = { clientId, clientSecret, url }
+  let leadId = await findLeadId(salesforce, payload.data.id)
+  if (leadId) {
+    console.log(`Found Salesforce lead ${leadId} for account ${payload.data.id}, not creating another`)
+  } else {
+    console.log(`Creating Salesforce lead for account ${payload.data.id}`)
+    leadId = (await addLead(salesforce, leadInput)).id
+    console.log(`Created Salesforce lead ${leadId} for account ${payload.data.id}`)
+  }
 
   try {
     await client.account.update({
       account: {
         accountId: payload.data.id,
-        externalLeadId: response.id,
+        externalLeadId: leadId,
       },
     })
   } catch (err) {
     const { message } = err instanceof Error ? err : { message: String(err) }
     throw new Error(
-      `Created Salesforce lead ${response.id} for account ${payload.data.id} but failed to save externalLeadId back to the account (retrying this webhook will create a duplicate lead): ${message}`
+      `Salesforce lead ${leadId} exists for account ${payload.data.id} but failed to save externalLeadId back to the account (the next run finds the lead and saves it again): ${message}`
     )
   }
 
-  console.log(`Saved externalLeadId ${response.id} on account ${payload.data.id}`)
+  console.log(`Saved externalLeadId ${leadId} on account ${payload.data.id}`)
 })
 
 function toSalesforceLead(account: WebhookAccount, leadType?: string): SalesforceLeadAddRequest | undefined {

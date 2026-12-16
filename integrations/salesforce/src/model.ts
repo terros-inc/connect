@@ -21,3 +21,5 @@ export type SalesforceLeadAddResponse = {
   success: boolean
   errors: { errorCode?: string }[]
 }
+
+export type SalesforceError = { errorCode?: string; message?: string }
