@@ -151,11 +151,16 @@ export async function enter(
   terros: Terros,
   accountId: AccountId,
   delivered: DeliveredState | undefined,
+  action: string | undefined,
   trigger: Trigger
 ): Promise<{ skip: string; notSent?: true } | { entry: string; account: AccountData }> {
   if (delivered?.stageId !== trigger.stageId) return { skip: `stage ${delivered?.stageId} is not the trigger stage` }
+  // A created account has no earlier record, so sales names no previous stage on an `add`. That explicit event, never
+  // the absence alone, lets an account created in the trigger stage count as entering it, as it does before this
+  // script. An `update` without a previous stage is not told apart from an edit.
+  const created = action === 'add' && !delivered.previousStageId
   if (
-    !delivered.previousStageId ||
+    (!delivered.previousStageId && !created) ||
     delivered.stageEnteredAt === undefined ||
     delivered.stageEnteredAt === null ||
     delivered.stageEnteredAt === ''

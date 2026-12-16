@@ -171,10 +171,46 @@ describe('send once', () => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await sendAccount(entering(webhook(TRIGGER), t, state), config, secrets, t.terros, d.deps)
+    await sendAccount(entering(webhook(TRIGGER), t, state), config, secrets, t.terros, d.deps, 'update')
     expect(d.attempts.posts).toBe(0)
     expect(t.writes).toEqual([])
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('NOT sent'))
+  })
+
+  // Intent: accounts created in the trigger stage keep getting their agreement, once. Sales names no previous stage on
+  // a created account, so the explicit `add` event is what tells it from an edit.
+  test('an account created in the trigger stage sends once, however often the add is delivered', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const add = entering(webhook(TRIGGER), t, { previousStageId: undefined })
+    await sendAccount(add, config, secrets, t.terros, d.deps, 'add')
+    await sendAccount(add, config, secrets, t.terros, d.deps, 'add')
+    expect(d.attempts.posts).toBe(1)
+    expect(t.record()).toMatch(new RegExp(`^sent:${T0}:`))
+  })
+
+  test('an update that names no previous stage sends nothing', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    await sendAccount(
+      entering(webhook(TRIGGER), t, { previousStageId: undefined }),
+      config,
+      secrets,
+      t.terros,
+      d.deps,
+      'update'
+    )
+    expect(d.attempts.posts).toBe(0)
+  })
+
+  test('an add for an earlier entry or with no entry time does not send', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    for (const stageEnteredAt of [new Date(T0 - 5000).toISOString(), undefined]) {
+      const add = entering(webhook(TRIGGER), t, { previousStageId: undefined, stageEnteredAt })
+      await sendAccount(add, config, secrets, t.terros, d.deps, 'add')
+    }
+    expect(d.attempts.posts).toBe(0)
   })
 
   // Intent: a delivery that waited in the queue belongs to an earlier visit; the account's newer entry sends from its

@@ -38,7 +38,14 @@ export const handler = wrapConnectHandler<AccountWebhook, EnvelopeResult | void,
       console.log('Skipping Docusign send for Account remove')
       return
     }
-    return sendAccount(payload.data, input.context.config.scriptConfig, input.context.config.secrets || {}, client)
+    return sendAccount(
+      payload.data,
+      input.context.config.scriptConfig,
+      input.context.config.secrets || {},
+      client,
+      realDeps,
+      payload.action
+    )
   }
 )
 
@@ -50,7 +57,8 @@ export async function sendAccount(
   scriptConfig: DocusignScriptConfig,
   secrets: Record<string, string>,
   terros: Terros,
-  deps: DocusignDeps = realDeps
+  deps: DocusignDeps = realDeps,
+  action?: string
 ): Promise<EnvelopeResult | void> {
   if (!account) {
     console.log('Missing account payload data')
@@ -60,7 +68,7 @@ export async function sendAccount(
   if (!accountId) throw Error('Missing account id')
 
   const trigger = readTrigger(scriptConfig)
-  const entry = await enter(terros, account.id, account.workflowState, trigger)
+  const entry = await enter(terros, account.id, account.workflowState, action, trigger)
   if ('skip' in entry) {
     if (entry.notSent) console.warn(`Account ${accountId}: ${entry.skip}`)
     else console.log(`Skipping account ${accountId}: ${entry.skip}`)
