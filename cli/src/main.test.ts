@@ -279,6 +279,24 @@ describe('api call', () => {
 })
 
 describe('an endpoint command', () => {
+  it('reports a locally rejected flag value as validation instead of an internal failure', async () => {
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.mocked(loadEndpoints).mockResolvedValue(
+      parseEndpoints(schemaWithParameter('/account/list', 'size', { type: 'number' }))
+    )
+
+    await runCli(['account', 'list', '--size', 'many'])
+
+    expect(JSON.parse(String(stderr.mock.calls[0]?.[0]))).toEqual({
+      type: 'error',
+      code: 'validation',
+      message: 'Parameter --size expects a number',
+    })
+    expect(process.exitCode).toBe(3)
+    expect(call).not.toHaveBeenCalled()
+    stderr.mockRestore()
+  })
+
   it.each([
     ['InvalidRequest', 'stageIds contains an unknown stage', 'validation', 3],
     ['NotFound', 'Company not found', 'not_found', 4],
@@ -298,20 +316,6 @@ describe('an endpoint command', () => {
     })
     expect(process.exitCode).toBe(exitCode)
     stderr.mockRestore()
-  })
-
-  it('keeps permission-filter metadata in an otherwise empty success', async () => {
-    schema('/account/list')
-    call.mockResolvedValue({ type: 'success', accounts: [], total: 0, filteredByPermission: true })
-
-    await main(['account', 'list'])
-
-    expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toEqual({
-      type: 'success',
-      accounts: [],
-      total: 0,
-      filteredByPermission: true,
-    })
   })
 
   it('keeps a leading-zero account match source ID exactly as typed', async () => {

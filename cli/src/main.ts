@@ -22,7 +22,7 @@ import { buildTerrosClient } from './api/query'
 import { runApiHistoryQuery } from './apiHistory'
 import { signInWithSensitiveScope } from './auth/auth0'
 import { clearOpenApiCache } from './cache'
-import { classifyCliError, reportCliError, reportDomainError } from './cliErrors'
+import { classifyCliError, reportCliError, reportDomainError, reportValidationError } from './cliErrors'
 import { commandRegistry, getCommandGroup } from './commands'
 import {
   buildCliCommandTree,
@@ -194,7 +194,7 @@ async function run(argv: string[]): Promise<void> {
   const arrayHint = arrayFlagHint(argv, level)
   if (level.unmatched.length > 0 || arrayHint) {
     if (!arrayHint && (await isCommandNotPermitted(words))) {
-      reportDomainError('forbidden', `Command \`terros ${words.join(' ')}\` is not permitted for this user.`)
+      reportHiddenCommand(words)
       return
     }
     reportError(arrayHint ?? unknownCommandMessage(words, level, refreshStatus))
@@ -210,12 +210,22 @@ async function run(argv: string[]): Promise<void> {
   }
 
   const { params: inputFlags, upload } = readUploadFile(parseEndpointFlags(argv, endpoint))
-  let { params: flags, base } = readInputFile(inputFlags)
+  let inputFile
+  try {
+    inputFile = readInputFile(inputFlags)
+  } catch (error) {
+    reportValidationError(error)
+    return
+  }
+  let { params: flags, base } = inputFile
   let input: object
   try {
     input = buildEndpointInput(endpoint, flags, base)
   } catch (error) {
-    if (!(error instanceof UnknownParameterError)) throw error
+    if (!(error instanceof UnknownParameterError)) {
+      reportValidationError(error)
+      return
+    }
     const impersonationMessage = impersonationFlagMessage(error.parameters)
     if (impersonationMessage !== undefined) {
       reportError(impersonationMessage)
@@ -234,7 +244,7 @@ async function run(argv: string[]): Promise<void> {
     level = await loadCommandLevel(words, Promise.resolve(refreshed.endpoints))
     if (level.unmatched.length > 0 || !level.node.endpoint) {
       if (await isCommandNotPermitted(words)) {
-        reportDomainError('forbidden', `Command \`terros ${words.join(' ')}\` is not permitted for this user.`)
+        reportHiddenCommand(words)
         return
       }
       reportError(unknownCommandMessage(words, level, refreshStatus))
@@ -250,7 +260,10 @@ async function run(argv: string[]): Promise<void> {
     try {
       input = buildEndpointInput(endpoint, flags, base)
     } catch (retryError) {
-      if (!(retryError instanceof UnknownParameterError)) throw retryError
+      if (!(retryError instanceof UnknownParameterError)) {
+        reportValidationError(retryError)
+        return
+      }
       reportError(unknownParameterMessage(retryError, endpoint, refreshStatus))
       process.exitCode = 2
       return
@@ -375,7 +388,7 @@ async function showHelp(words: string[], requestedDepth: unknown): Promise<void>
   const level = await loadCommandLevel(words, loadOfflineEndpoints())
   if (level.unmatched.length > 0) {
     if (await isCommandNotPermitted(words)) {
-      reportDomainError('forbidden', `Command \`terros ${words.join(' ')}\` is not permitted for this user.`)
+      reportHiddenCommand(words)
       return
     }
     reportError(unknownCommandMessage(words, level))
@@ -427,6 +440,10 @@ async function isCommandNotPermitted(words: string[]): Promise<boolean> {
     // Failure to prove that the command exists must not turn a misspelling into a permission claim.
     return false
   }
+}
+
+function reportHiddenCommand(words: string[]): void {
+  reportDomainError('forbidden', `Command \`terros ${words.join(' ')}\` is not permitted for this user.`)
 }
 
 /**

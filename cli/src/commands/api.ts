@@ -13,7 +13,7 @@ import type { CommandContext } from './types'
 export const apiCommands = {
   call: {
     description:
-      'Call an API endpoint by its path, including one the API schema does not list yet, as in `terros api call /account/get --body \'{"accountId":"A.example"}\'`. Sends a POST as the signed-in user (or TERROS_API_KEY, acting as TERROS_IMPERSONATE) to the host the other commands use, TERROS_API_ENDPOINT included, prints the JSON response, and exits 1 on an HTTP, network or API error.',
+      'Call an API endpoint by its path, including one the API schema does not list yet, as in `terros api call /account/get --body \'{"accountId":"A.example"}\'`. Sends a POST as the signed-in user (or TERROS_API_KEY, acting as TERROS_IMPERSONATE) to the host the other commands use, TERROS_API_ENDPOINT included, prints the JSON response, and uses the documented API error exit codes.',
     arguments: '<path>',
     parameters: apiCallParameters,
     async run({ params, args }: CommandContext): Promise<void> {

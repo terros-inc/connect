@@ -47,13 +47,19 @@ export function reportCliError(error: unknown): void {
   process.exitCode = failure.exitCode
 }
 
+export function reportValidationError(error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error)
+  reportError({ type: 'error', code: 'validation', message })
+  process.exitCode = EXIT_CODES.validation
+}
+
 export function reportDomainError(code: Extract<CliErrorCode, 'forbidden'>, message: string): void {
   reportError({ type: 'error', code, message })
   process.exitCode = EXIT_CODES[code]
 }
 
 function apiErrorCode(code: string): CliErrorCode {
-  if (code === 'InvalidRequest' || code === 'ValidationError') return 'validation'
+  if (code === 'InvalidRequest') return 'validation'
   if (code === 'NotFound') return 'not_found'
   if (code === 'NotAuthorized' || code === 'Forbidden') return 'forbidden'
   return 'api_error'

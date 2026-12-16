@@ -246,7 +246,7 @@ with no result can also include `triedOn`, listing the keys the API tried.
 | ---- | ---------------- | ----------------------------------------------------- |
 | 1    | `internal_error` | The CLI failed before it could classify the request.  |
 | 2    | usage            | The command, subcommand, or flag syntax is not valid. |
-| 3    | `validation`     | The API rejected an input value.                      |
+| 3    | `validation`     | A local check or the API rejected an input value.     |
 | 4    | `not_found`      | The requested record does not exist.                  |
 | 5    | `forbidden`      | The command or record is not permitted for this user. |
 | 6    | `api_error`      | Another API or HTTP failure occurred.                 |
@@ -395,8 +395,8 @@ cannot tell what they are.
 The request goes where the other commands' requests go, with the same
 sign-in: the signed-in user (or `TERROS_API_KEY`), acting as
 `TERROS_IMPERSONATE` when set, to the selected backend. Pass a
-path, not a URL. The command exits 1 on an HTTP, network or API error, and
-never prints the access token.
+path, not a URL. API errors use exits 3–6 from [Errors and exit codes](#errors-and-exit-codes); network and
+authentication failures exit 1. The command never prints the access token.
 
 ## Build and Publish a Connect App
 

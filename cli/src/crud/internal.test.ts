@@ -75,14 +75,17 @@ it('loads the JSON internal schema and caches the full profile and schema privat
 })
 
 it('checks the staff command set without carrying impersonation into the lookup', async () => {
+  await loadInternalSchema()
   vi.stubEnv('TERROS_IMPERSONATE', 'U.example')
 
-  const endpoints = await loadStaffEndpoints()
+  const first = await loadStaffEndpoints()
+  const second = await loadStaffEndpoints()
 
-  expect(endpoints).toHaveProperty('company.list.path', '/company/list')
+  expect(first).toHaveProperty('company.list.path', '/company/list')
+  expect(second).toHaveProperty('company.list.path', '/company/list')
   expect(buildTerrosClient).toHaveBeenCalledWith({ impersonateUserId: '' })
-  expect(call).toHaveBeenCalledWith('user/profile', {})
-  expect(get).toHaveBeenCalledWith('openapi')
+  expect(call).toHaveBeenCalledExactlyOnceWith('user/profile', {})
+  expect(get).toHaveBeenCalledExactlyOnceWith('openapi')
 })
 
 it('reuses caches before 24 hours and refreshes both at exactly 24 hours', async () => {
