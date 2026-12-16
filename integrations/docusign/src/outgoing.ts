@@ -69,7 +69,8 @@ export async function sendAccount(
   }
 
   // Recipients and tab values come from the stored account, never from the delivery: a delivery that waited in the
-  // queue holds the data of an earlier save.
+  // queue holds the data of an earlier save. The audit times (createdAt, updatedAt) are the exception, taken from the
+  // verified triggering delivery below.
   const { dsIntegrationKey, dsUserId, dsPrivateKey } = secrets
   if (!dsIntegrationKey) throw new IntegrationError('Missing Docusign auth secret: dsIntegrationKey')
   if (!dsUserId) throw new IntegrationError('Missing Docusign auth secret: dsUserId')

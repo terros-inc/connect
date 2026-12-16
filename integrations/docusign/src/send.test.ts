@@ -432,9 +432,42 @@ describe('send once', () => {
     })
   })
 
-  // Intent: the agreement keeps the triggering save's audit time; the claim's own save stamps a later one that must not
-  // reach the tab.
-  test('updatedAt keeps the time before the claim save stamped its own', async () => {
+  // Intent: the agreement keeps the triggering delivery's audit times. A save after the delivery and the claim's own save
+  // each stamp a later updatedAt that must not reach the tab; the delivery's text wins over the stored account's.
+  test('audit times come from the triggering delivery, not the stored account or the reservation', async () => {
+    const t = fakeTerros(TRIGGER)
+    t.stored.createdAt = Date.UTC(2026, 11, 1, 0, 0, 0)
+    t.stored.updatedAt = Date.UTC(2026, 11, 15, 20, 0, 0)
+    const d = fakeDocusign()
+    const delivery = {
+      ...entering(webhook(TRIGGER), t),
+      createdAt: '2026-11-30T16:00:00.000-08:00',
+      updatedAt: '2026-12-14T23:45:00.000-08:00',
+    } as unknown as AccountWebhookData
+    await sendAccount(
+      delivery,
+      { ...config, fieldMappings: { ...config.fieldMappings, createdAt: 'createdTab', updatedAt: 'updatedTab' } },
+      secrets,
+      t.terros,
+      d.deps
+    )
+    expect(t.stored.updatedAt).toBe(SAVE_STAMP)
+    expect(d.envelopes[0]).toMatchObject({
+      templateRoles: [
+        {
+          tabs: {
+            textTabs: [
+              { tabLabel: 'createdTab', value: '2026-11-30T16:00:00.000-08:00' },
+              { tabLabel: 'updatedTab', value: '2026-12-14T23:45:00.000-08:00' },
+            ],
+          },
+        },
+      ],
+    })
+  })
+
+  // Intent: a delivery without audit times falls back to the stored account read before the claim, never the reservation.
+  test('updatedAt falls back to the time before the claim save stamped its own', async () => {
     const t = fakeTerros(TRIGGER)
     t.stored.updatedAt = Date.UTC(2026, 11, 15, 7, 30, 0)
     const d = fakeDocusign()
@@ -451,7 +484,6 @@ describe('send once', () => {
     })
   })
 
-  // Intent: owner and closer user IDs map even when the optional profile details are absent.
   test('owner and closer user IDs map without their profiles', async () => {
     const t = fakeTerros(TRIGGER)
     t.stored.ownerId = 'U.owner-example'

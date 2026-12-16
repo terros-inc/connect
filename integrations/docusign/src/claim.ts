@@ -148,8 +148,8 @@ type Write = { written: boolean; seen?: Stored }
 
 // Sets the claim field to `value` only while it still holds `expected` ('' for empty), in one call. A Conflict is
 // never retried. Any other failure is an unknown answer: the save may or may not have landed, so the field is read
-// back and only a field holding `value` counts as written; a field still holding `expected` means the save did not
-// land, and a NotLanded error is thrown. Every outcome that has a read-back carries it (`seen`), because it may already
+// back and only a field holding `value` counts as written; a field still holding `expected` means the save has not been
+// seen to land (a delayed request may still apply it), and a NotLanded error is thrown. Every outcome that has a read-back carries it (`seen`), because it may already
 // show the account gone from the entry, which the caller must not lose.
 async function writeRecord(
   terros: Terros,
@@ -251,8 +251,8 @@ export type Claim = { token: string; account: AccountData } | { skip: string; no
 // When this run cannot confirm its own claim (the save's answer was lost and the account cannot be read, or the final
 // read keeps failing) nothing has been created, so it gives the claim back as `unsent`, which lets the same entry's
 // delivery claim again, but only after that write is confirmed; it is conditional on this run's token, so it never
-// touches anyone else's record. If it is not confirmed (a conflict, or it cannot be saved) the run fails permanently
-// and says the entry stays held.
+// touches anyone else's record. If it is not confirmed (a conflict, or it cannot be saved) the run fails permanently,
+// offers no retry and does not say what the record holds.
 export async function claim(
   terros: Terros,
   accountId: AccountId,
@@ -271,8 +271,8 @@ export async function claim(
       'this attempt did not send, but recording that it is safe to try again failed',
       sleep
     )
-    // Only a write this run saw land says the entry may claim again. Otherwise the record may still hold the token
-    // (or a delayed save of it may yet land), so no retry is offered and the entry stays held.
+    // Only a write this run saw land says the entry may claim again. Otherwise what the record holds is unknown (this
+    // run's token, a delayed save of it, or another record), so this run offers no retry.
     if (!confirmed) {
       throw new PermanentError(
         `This attempt did not send: the stage could not be verified (${reason}), and no envelope was created by this ` +
