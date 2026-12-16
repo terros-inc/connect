@@ -14,9 +14,8 @@ type DocusignWebhookPayload = {
 export const handler = wrapConnectHandler<DocusignWebhookPayload>(async (input, client) => {
   const payload = input.context.payload
 
-  console.log('Incoming Docusign webhook payload:', JSON.stringify(payload))
-
   const dsEvent = payload.event
+  console.log(`Incoming Docusign webhook event: ${dsEvent}`)
   if (!dsEvent) {
     console.log('Skipping: no event name in payload')
     return

@@ -4,8 +4,10 @@ import {
   type AccountWebhookData,
   type CustomFieldMap,
   IntegrationError,
+  PermanentError,
   wrapConnectHandler,
 } from '@terros-inc/sdk'
+import { claim as claimAccount, enter, readTrigger, settle, type Terros } from './claim.ts'
 
 type EnvelopeResult = { envelopeId: string; status: string }
 
@@ -17,22 +19,50 @@ type DocusignScriptConfig = {
   fieldMappings?: Record<string, string>
   signerRoleName?: string
   templateId?: string
+  triggerStageId?: string
+  claimFieldId?: string
 }
 
-export const handler = wrapConnectHandler<AccountWebhook, EnvelopeResult, DocusignScriptConfig>(async (input) => {
-  const payload = input.context.payload
-  const scriptConfig = input.context.config.scriptConfig
-  const secrets = input.context.config.secrets || {}
+export type DocusignDeps = { fetch: typeof fetch; sleep: (ms: number) => Promise<void> }
 
-  if (payload.action === 'remove') {
-    console.log('Skipping Docusign send for Account remove')
-    throw Error('Account removed: not firing')
+const realDeps: DocusignDeps = {
+  fetch: (...args) => fetch(...args),
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+}
+
+export const handler = wrapConnectHandler<AccountWebhook, EnvelopeResult | void, DocusignScriptConfig>(
+  async (input, client) => {
+    const payload = input.context.payload
+    if (payload.action === 'remove') {
+      console.log('Skipping Docusign send for Account remove')
+      return
+    }
+    return sendAccount(payload.data, input.context.config.scriptConfig, input.context.config.secrets || {}, client)
   }
+)
 
-  const account = payload.data
+// Creates one envelope when an account enters the trigger stage. Edits while it stays there, parallel deliveries and
+// the stage moves this app makes itself (Docusign's webhook) send nothing; leaving the stage and entering it again
+// sends a new one. An envelope request that may have been created is never retried.
+export async function sendAccount(
+  account: AccountWebhookData | undefined,
+  scriptConfig: DocusignScriptConfig,
+  secrets: Record<string, string>,
+  terros: Terros,
+  deps: DocusignDeps = realDeps
+): Promise<EnvelopeResult | void> {
   if (!account) {
-    console.log('Missing account payload data', JSON.stringify(payload.data?.id))
+    console.log('Missing account payload data')
     throw Error('Missing account data')
+  }
+  const accountId = String(account.id || '')
+  if (!accountId) throw Error('Missing account id')
+
+  const trigger = readTrigger(scriptConfig)
+  const entry = await enter(terros, account.id, account.workflowState?.stageId, trigger)
+  if ('skip' in entry) {
+    console.log(`Skipping account ${accountId}: ${entry.skip}`)
+    return
   }
 
   const { dsIntegrationKey, dsUserId, dsPrivateKey } = secrets
@@ -46,12 +76,6 @@ export const handler = wrapConnectHandler<AccountWebhook, EnvelopeResult, Docusi
   if (!dsAccountId) throw Error('Missing Docusign script config: dsAccountId')
   if (!templateId) throw Error('Missing Docusign script config: templateId')
   if (!signerRoleName) throw Error('Missing Docusign script config: signerRoleName')
-
-  const accountId = String(account.id || '')
-  if (!accountId) {
-    console.log('Missing account id', JSON.stringify(account))
-    throw Error('Missing account id')
-  }
 
   const fieldMappings = scriptConfig.fieldMappings ?? {}
   const recipient: Record<string, string | undefined> = {}
@@ -73,9 +97,9 @@ export const handler = wrapConnectHandler<AccountWebhook, EnvelopeResult, Docusi
 
   const templateRoles: Record<string, unknown>[] = [
     {
-      roleName: scriptConfig.signerRoleName,
+      roleName: signerRoleName,
       email: signerEmail,
-      name: recipient['signer.name'] || scriptConfig.signerRoleName,
+      name: recipient['signer.name'] || signerRoleName,
       tabs: { textTabs },
     },
   ]
@@ -89,11 +113,12 @@ export const handler = wrapConnectHandler<AccountWebhook, EnvelopeResult, Docusi
     })
   }
 
+  // Getting a token creates nothing, so it can fail and be retried before the account is claimed.
   const assertion = buildJwt(dsAuthServer, dsIntegrationKey, dsUserId, dsPrivateKey)
   const tokenUrl = `https://${dsAuthServer.replace(/\/+$/, '')}/oauth/token`
   const tokenBody = new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion })
 
-  const tokenRes = await fetch(tokenUrl, {
+  const tokenRes = await deps.fetch(tokenUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: tokenBody,
@@ -105,30 +130,82 @@ export const handler = wrapConnectHandler<AccountWebhook, EnvelopeResult, Docusi
   }
   const { access_token } = (await tokenRes.json()) as { access_token: string }
 
-  const envRes = await fetch(`${dsBaseUri.replace(/\/+$/, '')}/restapi/v2.1/accounts/${dsAccountId}/envelopes`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${access_token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      templateId: scriptConfig.templateId,
-      status: 'sent',
-      customFields: { textCustomFields: [{ name: 'terrosAccountId', value: accountId, show: 'false' }] },
-      templateRoles,
-    }),
-  })
-  if (!envRes.ok) {
-    const text = await envRes.text()
-    console.log(`Docusign envelope create failed: ${envRes.status} ${envRes.statusText} ${text}`)
-    throw Error('Docusign envelope create failed')
+  const claim = await claimAccount(terros, account.id, trigger)
+  if (!claim) {
+    console.log(`Skipping account ${accountId}: another delivery claimed it first`)
+    return
   }
-  const envelope = (await envRes.json()) as { envelopeId: string; status: string }
 
+  let outcome: { envelope: EnvelopeResult } | { refused: string } | { uncertain: string }
+  try {
+    const envRes = await deps.fetch(`${dsBaseUri.replace(/\/+$/, '')}/restapi/v2.1/accounts/${dsAccountId}/envelopes`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        templateId,
+        status: 'sent',
+        customFields: { textCustomFields: [{ name: 'terrosAccountId', value: accountId, show: 'false' }] },
+        templateRoles,
+      }),
+    })
+    if (envRes.ok) {
+      const envelope = (await envRes.json().catch(() => undefined)) as Partial<EnvelopeResult> | undefined
+      outcome = envelope?.envelopeId
+        ? { envelope: { envelopeId: envelope.envelopeId, status: String(envelope.status) } }
+        : { uncertain: `Docusign answered ${envRes.status} without an envelope ID` }
+    } else {
+      const text = await envRes.text().catch(() => '')
+      console.log(`Docusign envelope create failed: ${envRes.status} ${envRes.statusText} ${text}`)
+      // A 4xx (other than a timeout) is Docusign saying it created nothing; a 5xx may have created it anyway.
+      outcome =
+        envRes.status >= 400 && envRes.status < 500 && envRes.status !== 408
+          ? { refused: `${envRes.status} ${envRes.statusText}` }
+          : { uncertain: `Docusign answered ${envRes.status} ${envRes.statusText}` }
+    }
+  } catch (error) {
+    outcome = { uncertain: error instanceof Error ? error.message : String(error) }
+  }
+
+  if ('uncertain' in outcome) {
+    throw new PermanentError(
+      `Docusign may have created an envelope for account ${accountId} (${outcome.uncertain}), so it is not sent ` +
+        `again and the account's send record stays ${claim}. Check Docusign for an envelope with terrosAccountId ` +
+        `${accountId}: if there is none, move the account out of the trigger stage and back in to send it again.`
+    )
+  }
+  if ('refused' in outcome) {
+    const failed = `failed:${new Date().toISOString()}:${outcome.refused}`
+    await settle(
+      terros,
+      account.id,
+      trigger,
+      failed,
+      `Docusign did not create an envelope for account ${accountId} (${outcome.refused}), but replacing its send ` +
+        `record ${claim} failed. Clear the record by hand to send it again.`,
+      deps.sleep
+    )
+    throw new PermanentError(
+      `Docusign did not create an envelope for account ${accountId}: ${outcome.refused}. Fix the cause, then move ` +
+        'the account out of the trigger stage and back in to send it again.'
+    )
+  }
+
+  const { envelope } = outcome
   console.log(`Created Docusign envelope ${envelope.envelopeId} for account ${accountId}`)
-
-  return { envelopeId: envelope.envelopeId, status: envelope.status }
-})
+  await settle(
+    terros,
+    account.id,
+    trigger,
+    `sent:${envelope.envelopeId}`,
+    `Docusign envelope ${envelope.envelopeId} was created for account ${accountId}, but saving it as the account's ` +
+      `send record failed. Replace ${claim} with sent:${envelope.envelopeId} by hand, or the account sends again.`,
+    deps.sleep
+  )
+  return envelope
+}
 
 function resolveField(account: AccountWebhookData, ref: string): string | undefined {
   if (!ref) return undefined
