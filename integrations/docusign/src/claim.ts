@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   type AccountData,
+  type AccountWebhookWorkflowState,
   type AccountUpdateInput,
   type AccountId,
   type CustomFieldId,
@@ -76,10 +77,9 @@ export function currentEntry(history: WorkflowHistoryItem[] | undefined, stageId
 
 // The delivery proves it is an entry by carrying workflowState.stageEnteredAt, which sales adds to the account webhook
 // only on the save that wrote the current entry. It is checked against the stored entry, never against the clock.
-export type DeliveredState = { stageId?: string; stageEnteredAt?: string | number }
 
 // Sales sends the entry as an ISO time with an offset; the stored entry is the history item's epoch milliseconds.
-const enteredAtMs = (value: string | number): number => (typeof value === 'number' ? value : Date.parse(value))
+const enteredAtMs = (value: string): number => Date.parse(value)
 
 type Sleep = (ms: number) => Promise<void>
 const pause: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -219,14 +219,14 @@ export const attemptKey = (accountId: AccountId, entry: string) => `${accountId}
 export async function enter(
   terros: Terros,
   accountId: AccountId,
-  delivered: DeliveredState | undefined,
+  delivered: AccountWebhookWorkflowState | undefined,
   trigger: Trigger
 ): Promise<{ skip: string; notSent?: true } | { entry: string; account: AccountData }> {
   if (delivered?.stageId !== trigger.stageId) return { skip: `stage ${delivered?.stageId} is not the trigger stage` }
   // Sales sends stageEnteredAt only on the save that wrote the account's current stage entry (a first stage, a move or a
   // re-entry), and leaves it out for an edit within the stage, an undo and any save with no new entry. Its absence is
   // therefore the ordinary edit, not a gap, and sends nothing. previousStageId is information only and decides nothing.
-  if (delivered.stageEnteredAt === undefined || delivered.stageEnteredAt === null || delivered.stageEnteredAt === '') {
+  if (!delivered.stageEnteredAt) {
     return { skip: 'the delivery is not the save that wrote a stage entry' }
   }
   const stored = await readStored(terros, accountId, trigger)
