@@ -51,7 +51,7 @@ export type AccuLynxMilestone = {
   statuses?: { name?: string; isCurrent?: boolean; duration?: { startDate?: string } }[]
 }
 export type AccuLynxCompanyRepresentative = { user?: { id?: string } }
-export type AccuLynxUser = { email?: string }
+export type AccuLynxUser = { id?: string; email?: string }
 export type AccuLynxJob = {
   id?: string
   locationAddress?: AccuLynxAddress
@@ -163,6 +163,32 @@ export class AccuLynxClient {
 
   createJob(job: Record<string, unknown>): Promise<AccuLynxCreated> {
     return this.request('POST', '/jobs', job) as Promise<AccuLynxCreated>
+  }
+
+  async listUsers(): Promise<AccuLynxUser[]> {
+    const users: AccuLynxUser[] = []
+    for (let pageStartIndex = 0; ;) {
+      const query = new URLSearchParams({ pageSize: String(listPageSize), pageStartIndex: String(pageStartIndex) })
+      const page = await this.listUsersPage(query)
+      users.push(...page)
+      if (page.length < listPageSize) return users
+      pageStartIndex += page.length
+    }
+  }
+
+  // AccuLynx answers 416, not an empty list, for a page past the end.
+  private async listUsersPage(query: URLSearchParams): Promise<AccuLynxUser[]> {
+    try {
+      const result = (await this.request('GET', `/users?${query}`)) as { items?: AccuLynxUser[] }
+      return result?.items ?? []
+    } catch (error) {
+      if (error instanceof AccuLynxError && error.status === 416) return []
+      throw error
+    }
+  }
+
+  async assignJobCompanyRepresentative(jobId: string, userId: string): Promise<void> {
+    await this.request('POST', `/jobs/${encodeURIComponent(jobId)}/representatives/company`, { id: userId })
   }
 
   async updateJobLeadSource(jobId: string, leadSourceId: string): Promise<void> {

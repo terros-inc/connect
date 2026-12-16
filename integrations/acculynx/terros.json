@@ -27,6 +27,11 @@
           "description": "Optional. AccuLynx lead source ID for new jobs."
         },
         {
+          "name": "jobCategoryId",
+          "type": "number",
+          "description": "Optional. Numeric AccuLynx job category ID for new jobs. Blank leaves the job category unset."
+        },
+        {
           "name": "triggerStages",
           "type": "string",
           "description": "Optional comma-separated Terros stage IDs (S.*), recommended because IDs survive renames. Existing stage-name values remain supported and match without case or surrounding whitespace. These stages gate only the first create; linked-account updates are sent outside them when syncUpdates is on. Blank sends new accounts at any stage."
