@@ -130,12 +130,13 @@ export async function sendAccount(
   }
   const { access_token } = (await tokenRes.json()) as { access_token: string }
 
-  const claim = await claimAccount(terros, account.id, trigger)
+  const claim = await claimAccount(terros, account.id, trigger, entry.entry)
   if ('skip' in claim) {
     console.log(`Skipping account ${accountId}: ${claim.skip}`)
     return
   }
-  const { token, entry: claimedEntry } = claim
+  const { token } = claim
+  const claimedEntry = entry.entry
   const attempt = attemptKey(account.id, claimedEntry)
 
   let outcome: { envelope: EnvelopeResult } | { refused: string } | { uncertain: string }
@@ -197,9 +198,11 @@ export async function sendAccount(
   if ('uncertain' in outcome) {
     throw new PermanentError(
       `Docusign may have created an envelope for account ${accountId} (${outcome.uncertain}), so it is not sent ` +
-        `again and the account's send record stays ${token}. Check Docusign for an envelope with transaction ID or ` +
-        `terrosSendAttempt ${attempt} (an earlier agreement for the account has another one): if there is none, ` +
-        'move the account out of the trigger stage and back in to send it again.'
+        `again and the account's send record stays ${token}. Look in Docusign for an envelope whose transaction ID or ` +
+        `terrosSendAttempt custom field is ${attempt} (an earlier agreement for the account has another one). If you find ` +
+        `one that was sent, replace the record with sent:${claimedEntry}:<its envelope ID>. The attempt stays ` +
+        'unresolved until someone confirms the outcome in Docusign: a search that finds nothing does not prove nothing ' +
+        'was created, since Docusign keeps transaction IDs for only 7 days.'
     )
   }
   if ('refused' in outcome) {
@@ -208,6 +211,7 @@ export async function sendAccount(
       terros,
       account.id,
       trigger,
+      token,
       failed,
       `Docusign did not create an envelope for account ${accountId} (${outcome.refused}), but replacing its send ` +
         `record ${token} failed. Clear the record by hand to send it again.`,
@@ -225,6 +229,7 @@ export async function sendAccount(
     terros,
     account.id,
     trigger,
+    token,
     `sent:${claimedEntry}:${envelope.envelopeId}`,
     `Docusign envelope ${envelope.envelopeId} was created for account ${accountId}, but saving it as the account's ` +
       `send record failed. Replace ${token} with sent:${claimedEntry}:${envelope.envelopeId} by hand, or the account sends again.`,
@@ -232,6 +237,8 @@ export async function sendAccount(
   )
   return envelope
 }
+
+const DISPATCHED = new Set(['sent', 'delivered', 'signed', 'completed', 'declined', 'voided'])
 
 async function findEnvelope(
   deps: DocusignDeps,
@@ -249,8 +256,11 @@ async function findEnvelope(
     )
     if (!res.ok) return undefined
     const { envelopes } = (await res.json()) as { envelopes?: { envelopeId?: string; status?: string }[] }
-    const found = envelopes?.find((envelope) => envelope.envelopeId)
-    return found?.envelopeId ? { envelopeId: found.envelopeId, status: String(found.status) } : undefined
+    // The list also returns drafts and envelopes still processing, which no one has been sent. Only one envelope
+    // whose status says it was dispatched confirms the attempt; anything else leaves it unresolved.
+    const [only, ...more] = envelopes ?? []
+    const dispatched = only?.envelopeId && DISPATCHED.has(String(only.status).toLowerCase())
+    return more.length === 0 && dispatched ? { envelopeId: only.envelopeId!, status: String(only.status) } : undefined
   } catch {
     return undefined
   }
