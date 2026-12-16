@@ -98,15 +98,15 @@ async function readStored(terros: Terros, accountId: AccountId, trigger: Trigger
 // carry it yet, so it is declared here; drop this when the SDK has it.
 type ConditionalUpdate = AccountUpdateInput & { onlyIfCustomField: { fieldId: CustomFieldId; value?: string } }
 
-// Error code account/update answers with when onlyIfCustomField cannot be applied atomically (the patch path is off for
-// the company). Nothing was saved, so it is a not-sent outcome and never a claim. Confirm the name against the published
-// SDK when SALE-65 ships.
-export const ATOMIC_UNAVAILABLE_CODE = 'AtomicUpdateUnavailable'
+// account/update refuses an onlyIfCustomField save that cannot use its per-key path (the company's setting is off, or no
+// customFieldsPatch) before writing anything, with the general InvalidRequest code. Whatever the message, nothing was
+// claimed, so every InvalidRequest on a conditional save means not claimed and not sent.
+export const INVALID_REQUEST_CODE = 'InvalidRequest'
 
-export class AtomicUnavailable extends Error {}
+export class SaveRefused extends Error {}
 
-const isAtomicUnavailable = (error: unknown): boolean =>
-  error instanceof Error && 'code' in error && error.code === ATOMIC_UNAVAILABLE_CODE
+const isInvalidRequest = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && error.code === INVALID_REQUEST_CODE
 
 const isConflict = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === 'Conflict'
 
@@ -130,8 +130,8 @@ async function writeRecord(
     return true
   } catch (error) {
     if (isConflict(error)) return false
-    if (isAtomicUnavailable(error))
-      throw new AtomicUnavailable('the account cannot be saved atomically', { cause: error })
+    if (isInvalidRequest(error))
+      throw new SaveRefused('the conditional save was refused as an invalid request', { cause: error })
     const { record } = await readStored(terros, accountId, trigger).catch(() => {
       throw error
     })
@@ -226,11 +226,11 @@ export async function claim(
     try {
       written = await writeRecord(terros, accountId, trigger, before.record, token)
     } catch (error) {
-      if (!(error instanceof AtomicUnavailable)) throw error
+      if (!(error instanceof SaveRefused)) throw error
       return {
         notSent: true,
         skip:
-          'the agreement was NOT sent: the claim could not be saved atomically (the account update refused a ' +
+          'the agreement was NOT sent: the claim could not be saved (the account update refused the ' +
           'conditional save), so Send sends nothing rather than risk two envelopes',
       }
     }

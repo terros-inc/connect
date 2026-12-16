@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { type AccountId, type AccountWebhookData, PermanentError } from '@terros-inc/sdk'
-import { ATOMIC_UNAVAILABLE_CODE, CONSISTENT_READ_OPTION } from './claim.ts'
+import { INVALID_REQUEST_CODE, CONSISTENT_READ_OPTION } from './claim.ts'
 import { sendAccount, type DocusignDeps } from './outgoing.ts'
 
 // Intent: TECH-9189 — an envelope is sent only when the account enters the trigger stage, once.
@@ -235,14 +235,18 @@ describe('send once', () => {
     expect(t.record()).toMatch(new RegExp(`^released:${T0}:`))
   })
 
-  // Intent: when the account cannot be saved atomically the claim is not made and nothing is sent, and the log says why.
-  test('a refused atomic save sends nothing and is not treated as a claim', async () => {
+  // Intent: when the conditional save is refused as an invalid request (whatever its message) the claim is not made and nothing is sent, and the log says why.
+  test.each([
+    'onlyIfCustomField requires customFieldsPatch',
+    'onlyIfCustomField is not available for this company: its per-key custom field save is off',
+    'some other wording',
+  ])('a conditional save refused as InvalidRequest (%s) sends nothing and is not a claim', async (message) => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const api = t.terros as unknown as { account: { update: (input: never) => Promise<unknown> } }
     api.account.update = async () => {
-      throw Object.assign(new Error('atomic patch unavailable'), { code: ATOMIC_UNAVAILABLE_CODE })
+      throw Object.assign(new Error(message), { code: INVALID_REQUEST_CODE })
     }
     await run(webhook(TRIGGER), t, d)
     expect(d.attempts.posts).toBe(0)
