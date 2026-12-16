@@ -81,13 +81,20 @@ export async function enter(
   accountId: AccountId,
   payloadStageId: string | undefined,
   trigger: Trigger
-): Promise<{ skip: string } | { entry: string }> {
+): Promise<{ skip: string; notSent?: true } | { entry: string }> {
   const stored = await readStored(terros, accountId, trigger)
   if (!stored.inStage) return { skip: `stage ${payloadStageId} is not the trigger stage` }
   if (payloadStageId !== trigger.stageId)
     return { skip: 'the delivery is older than the account: it was not in the trigger stage' }
   if (!stored.entry) {
-    return { skip: 'its workflow history does not end in the trigger stage, so Send cannot tell which entry this is' }
+    return {
+      notSent: true,
+      skip:
+        `the agreement was NOT sent: the account is in the trigger stage, but its workflow history does not end there ` +
+        '(a backdated move, a history written by a caller, or the legacy status path), so Send cannot tell which entry ' +
+        'this is and sends nothing rather than risk a second envelope. Moving the account out of the trigger stage and ' +
+        'back in sends it',
+    }
   }
   if (handled(stored.record, stored.entry)) return { skip: `already handled (${stored.record})` }
   return { entry: stored.entry }

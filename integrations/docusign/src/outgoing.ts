@@ -61,7 +61,8 @@ export async function sendAccount(
   const trigger = readTrigger(scriptConfig)
   const entry = await enter(terros, account.id, account.workflowState?.stageId, trigger)
   if ('skip' in entry) {
-    console.log(`Skipping account ${accountId}: ${entry.skip}`)
+    if (entry.notSent) console.warn(`Account ${accountId}: ${entry.skip}`)
+    else console.log(`Skipping account ${accountId}: ${entry.skip}`)
     return
   }
 

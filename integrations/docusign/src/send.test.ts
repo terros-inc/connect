@@ -264,9 +264,11 @@ describe('send once', () => {
     const t = fakeTerros(TRIGGER)
     t.stored.workflowHistory = history.map(([stageId, timestamp]) => ({ stageId, timestamp }))
     const d = fakeDocusign()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await run(webhook(TRIGGER), t, d)
     expect(d.envelopes).toEqual([])
     expect(t.writes).toEqual([])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`${accountId}: the agreement was NOT sent`))
   })
 
   test('a delivery that waited for Docusign sign-in while the account entered the stage again leaves the new entry to its own delivery', async () => {
