@@ -224,7 +224,10 @@ it('a claim refused as NotAuthorized fails the run once and creates no job', asy
   const w = world()
   captureLogs(w)
   w.denyClaimView()
-  await expect(w.deliver('add')).rejects.toThrow()
+  await expect(w.deliver('add')).rejects.toThrow('SERVICETITAN_CLAIM_UNAUTHORIZED')
+  expect(w.logs.some((line) => line.startsWith('error: SERVICETITAN_CLAIM_UNAUTHORIZED account=Account.example'))).toBe(
+    true
+  )
   expect(w.terrosCalls.filter((call) => call.body.onlyIfCustomField)).toHaveLength(1)
   expect(w.st.jobs.size).toBe(0)
   expect(w.st.customers).toHaveLength(0)

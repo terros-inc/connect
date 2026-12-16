@@ -36,6 +36,12 @@ export const handler = wrapConnectHandler<CalendarEventWebhook, void, RawConfig>
           if (hasCode(error, 'Conflict')) return 'lost'
           // Refused before anything is written, whatever the message, when the company's per-key save is off.
           if (hasCode(error, 'InvalidRequest')) return 'unavailable'
+          if (hasCode(error, 'NotAuthorized')) {
+            const message = `SERVICETITAN_CLAIM_UNAUTHORIZED account=${accountId}: the install's key cannot view or write ${fieldId}, so no job was created`
+            log('error', message)
+            // Thrown, not skipped, so the run fails visibly; sales does not retry a script that throws.
+            throw new Error(message, { cause: error })
+          }
           // Any other failure leaves the claim unproven, so it propagates and nothing is created.
           throw error
         }
