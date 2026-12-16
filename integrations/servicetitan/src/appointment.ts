@@ -46,6 +46,12 @@ export const handler = wrapConnectHandler<CalendarEventWebhook, void, RawConfig>
           throw error
         }
       },
+      releaseJobClaim: async (accountId, fieldId, claim, restore) => {
+        await client.account.update({
+          account: { accountId, customFieldsPatch: { [fieldId]: restore } },
+          onlyIfCustomField: { fieldId, value: claim },
+        })
+      },
       saveClaimedJobLink: async (accountId, fieldId, value, claim) => {
         await client.account.update({
           account: { accountId, customFieldsPatch: { [fieldId]: value } },

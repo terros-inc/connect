@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { AccountId, CalendarEventId, CustomFieldId, CustomFieldMap, SmallAddress } from '@terros-inc/sdk'
 import { toState, toZip } from './address.ts'
 import type { Config } from './config.ts'
-import { PermanentError } from './errors.ts'
+import { CreateRejectedError, PermanentError } from './errors.ts'
 import {
   CREATE_RESERVE_MS,
   type Contact,
@@ -53,6 +53,8 @@ export type Ports = {
     expected: string | null,
     claim: string
   ) => Promise<'claimed' | 'lost' | 'unavailable'>
+  // Gives the claim back: saves `restore` (null empties the field) only while the field still holds `claim`.
+  releaseJobClaim: (id: AccountId, fieldId: CustomFieldId, claim: string, restore: string | null) => Promise<void>
   // Saves the link only while the field still holds `claim`; a mismatch throws.
   saveClaimedJobLink: (id: AccountId, fieldId: CustomFieldId, value: string, claim: string) => Promise<void>
   writeEventSourceId: (id: CalendarEventId, sourceId: string) => Promise<void>
@@ -145,7 +147,10 @@ function checked<T>(result: Result<T>): T {
 }
 // Any create failure is permanent: a timed-out or 5xx create may have succeeded, so redelivering it could duplicate.
 function checkedCreate<T>(result: Result<T>): T {
-  if (!result.ok) throw new PermanentError(`${result.message}; not retried because the create may have succeeded`)
+  if (!result.ok) {
+    if (result.rejected) throw new CreateRejectedError(`${result.message}; nothing was created`)
+    throw new PermanentError(`${result.message}; not retried because the create may have succeeded`)
+  }
   return result.value
 }
 type Skip = { skip: string }
@@ -233,6 +238,7 @@ async function createJob(
   const businessUnitId =
     (technician.team ? config.teamToBusinessUnitMap[technician.team] : undefined) ?? technician.businessUnitId
   if (!businessUnitId) throw new PermanentError('BusinessUnitId is required to create ServiceTitan job')
+  const campaignId = determineCampaignId(event.owner!.closerStatus, config)
   const budgetSkip = createBudgetSkip(api)
   if (budgetSkip) return budgetSkip
   const lost = await ensureClaim()
@@ -245,7 +251,7 @@ async function createJob(
       jobTypeId: config.jobTypeId,
       priority: 'Normal',
       businessUnitId,
-      campaignId: determineCampaignId(event.owner!.closerStatus, config),
+      campaignId,
       customFields: jobFields(event, config),
       appointments: [{ ...times(event), technicianIds: [technician.id] }],
     })
@@ -307,16 +313,13 @@ export async function sync(
 
   const changes: string[] = []
   let claim: string | undefined
+  let restore: string | null = null
   const ensureClaim: EnsureClaim = async () => {
     if (claim) return
     const raw = account.customFields?.[config.serviceTitanJobId]
+    restore = raw === undefined || raw === null ? null : String(raw)
     const token = `${CLAIM_PREFIX}${new Date().toISOString()}/${randomUUID()}`
-    const outcome = await ports.claimJobLink(
-      account.accountId,
-      config.serviceTitanJobId,
-      raw === undefined || raw === null ? null : String(raw),
-      token
-    )
+    const outcome = await ports.claimJobLink(account.accountId, config.serviceTitanJobId, restore, token)
     if (outcome === 'unavailable') {
       ports.log(
         'warn',
@@ -395,6 +398,8 @@ export async function sync(
       await link(job.id)
       return changes.length ? { kind: 'updated', changes } : { kind: 'unchanged' }
     }
+    // Resolved before the customer create so a missing campaign never leaves a claim or an orphan customer behind.
+    determineCampaignId(event.owner!.closerStatus, config)
     const customer = await findOrCreateCustomer(api, account, config, ports, ensureClaim)
     if ('skip' in customer) return { kind: 'skipped', reason: customer.skip }
     const created = await createJob(api, customer, event, config, technician, ports, ensureClaim)
@@ -402,12 +407,30 @@ export async function sync(
     await link(created.id)
     return { kind: 'created', jobId: created.id }
   }
+  // A claim is given back whenever nothing was created or the created record is known; it is kept when a create's
+  // answer is unknown or a created job is not linked, because a second job is worse than none.
+  const release = async (): Promise<boolean> => {
+    if (!claim) return true
+    try {
+      await ports.releaseJobClaim(account.accountId, config.serviceTitanJobId, claim, restore)
+      claim = undefined
+      return true
+    } catch {
+      return false
+    }
+  }
   try {
-    return await work()
+    const outcome = await work()
+    if (outcome.kind === 'skipped' && claim && !(await release())) {
+      ports.log('error', `SERVICETITAN_CLAIM_HELD account=${account.accountId} claim=${claim}`)
+    }
+    return outcome
   } catch (error) {
-    // The claim stays: the create may have succeeded, and a second job is worse than none. The marker is fixed so it
-    // can be searched and alerted on; later runs for the account log SERVICETITAN_PENDING_CLAIM until it is cleared.
-    if (claim) ports.log('error', `SERVICETITAN_CLAIM_HELD account=${account.accountId} claim=${claim}`)
+    // The marker is fixed so it can be searched and alerted on; later runs for the account log
+    // SERVICETITAN_PENDING_CLAIM until the claim is cleared.
+    if (claim && !(error instanceof CreateRejectedError && (await release()))) {
+      ports.log('error', `SERVICETITAN_CLAIM_HELD account=${account.accountId} claim=${claim}`)
+    }
     throw error
   }
 }

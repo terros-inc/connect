@@ -69,7 +69,9 @@ export type JobInput = JobUpdate & {
   appointments: { start: string; end: string; technicianIds: number[] }[]
 }
 // retryable marks failures that may succeed on a later attempt: HTTP 429, 5xx and network errors or timeouts.
-export type Result<T> = { ok: true; value: T } | { ok: false; message: string; retryable: boolean }
+// rejected marks a failure where ServiceTitan or its sign-in answered with an error status (not 5xx), so a create that
+// failed this way cannot have been saved.
+export type Result<T> = { ok: true; value: T } | { ok: false; message: string; retryable: boolean; rejected?: boolean }
 
 // The script Lambda and the Connect engine both time out at 60 seconds, and an engine timeout is the one case the
 // platform redelivers. A redelivery after a job create but before its link is saved duplicates the job, so each run
@@ -221,6 +223,7 @@ export class ServiceTitanClient {
             ok: false,
             message: `${label} failed (HTTP ${response.status})`,
             retryable: isRetryableStatus(response.status),
+            rejected: response.status < 500,
           }
         }
         text = response.text
@@ -228,7 +231,8 @@ export class ServiceTitanClient {
       }
     } catch (error) {
       if (error instanceof HttpError) {
-        return { ok: false, message: error.message, retryable: isRetryableStatus(error.status) }
+        // Only the sign-in throws HttpError, before any create is sent.
+        return { ok: false, message: error.message, retryable: isRetryableStatus(error.status), rejected: true }
       }
       if (error instanceof BudgetExhausted) return { ok: false, message: `${label}: ${error.message}`, retryable: true }
       return { ok: false, message: `${label} failed (network error or timeout)`, retryable: true }

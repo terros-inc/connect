@@ -67,6 +67,13 @@ function fixture(options: { budgetMs?: number } = {}) {
       account.customFields = { ...account.customFields, [fieldId]: claim }
       return 'claimed'
     },
+    releaseJobClaim: async (_id, fieldId, claim, restore) => {
+      if (account.customFields?.[fieldId] !== claim) throw new Error('Conflict: the claim was lost')
+      const fields = { ...account.customFields }
+      if (restore === null) delete fields[fieldId]
+      else fields[fieldId] = restore
+      account.customFields = fields
+    },
     saveClaimedJobLink: async (_id, fieldId, value, claim) => {
       if (account.customFields?.[fieldId] !== claim) throw new Error('Conflict: the claim was lost')
       writes.push({ [fieldId]: value })
@@ -602,4 +609,43 @@ it('claims against the old link before a replacement job, and links only while t
   }
   expect(await f.run()).toMatchObject({ kind: 'reassigned' })
   expect(claims).toEqual([oldLink])
+})
+
+it('gives the claim back when ServiceTitan rejects the job create, so the next edit recovers', async () => {
+  const f = fixture()
+  f.fake.replies.set('POST /jpm/v2/tenant/' + f.fake.secrets.tenantId + '/jobs', [{ status: 400, body: {} }])
+  await expect(f.run()).rejects.toThrow('nothing was created')
+  expect(f.account.customFields!['CF.servicetitanjob']).toBeUndefined()
+  expect(f.logs.some((line) => line.includes('SERVICETITAN_CLAIM_HELD'))).toBe(false)
+  expect(await f.run()).toMatchObject({ kind: 'created' })
+})
+
+it('keeps the claim when the job create fails with a server error that may have saved the job', async () => {
+  const f = fixture()
+  f.fake.replies.set('POST /jpm/v2/tenant/' + f.fake.secrets.tenantId + '/jobs', [{ status: 500, body: {} }])
+  await expect(f.run()).rejects.toThrow('may have succeeded')
+  expect(String(f.account.customFields!['CF.servicetitanjob'])).toMatch(/^pending:/)
+  expect(f.logs.some((line) => line.includes('SERVICETITAN_CLAIM_HELD'))).toBe(true)
+})
+
+it('claims nothing and creates no customer when no campaign is configured', async () => {
+  const f = fixture()
+  delete f.config.campaignIdSetterGen
+  delete f.config.campaignIdCloserGen
+  delete f.config.campaignIdUnknown
+  await expect(f.run()).rejects.toThrow('No campaignId')
+  expect(f.account.customFields!['CF.servicetitanjob']).toBeUndefined()
+  expect(f.stWrites()).toEqual([])
+})
+
+it('gives the claim back when the budget is too low for the job create after the customer was created', async () => {
+  const f = fixture()
+  // Budget runs out right after the new customer's location is read, before the job create's own check.
+  vi.spyOn(f.fake.client.budget, 'remaining').mockImplementation(() =>
+    f.fake.calls.some((call) => call.url.pathname.includes('/locations')) ? 0 : 60_000
+  )
+  const result = await f.run()
+  expect(result).toMatchObject({ kind: 'skipped', reason: expect.stringContaining('run budget too low') })
+  expect(f.fake.customers).toHaveLength(1)
+  expect(f.account.customFields!['CF.servicetitanjob']).toBeUndefined()
 })
