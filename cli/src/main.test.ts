@@ -11,7 +11,7 @@ import { buildTerrosClient } from './api/query'
 import { signInWithSensitiveScope } from './auth/auth0'
 import { clearOpenApiCache } from './cache'
 import { authCommands } from './commands/auth'
-import { loadInternalSchemaWithStatus } from './crud/internal'
+import { loadInternalSchemaWithStatus, loadStaffEndpoints } from './crud/internal'
 import { readInputFile } from './inputFile'
 import { loadEndpoints, loadEndpointsAfterRefresh, loadPublicEndpoints, loadOfflineEndpoints } from './loadEndpoints'
 import { main, parseArgv, runCli } from './main'
@@ -27,7 +27,7 @@ vi.mock('./loadEndpoints', () => ({
 vi.mock('./cache', () => ({ clearOpenApiCache: vi.fn(), clearRuntimeCaches: vi.fn() }))
 vi.mock('./api/query', () => ({ buildTerrosClient: vi.fn(), setEnvironmentAccessToken: vi.fn() }))
 vi.mock('./auth/auth0', () => ({ signInWithSensitiveScope: vi.fn() }))
-vi.mock('./crud/internal', () => ({ loadInternalSchemaWithStatus: vi.fn() }))
+vi.mock('./crud/internal', () => ({ loadInternalSchemaWithStatus: vi.fn(), loadStaffEndpoints: vi.fn() }))
 vi.mock('./inputFile', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./inputFile')>()
   return { ...actual, readInputFile: vi.fn(actual.readInputFile) }
@@ -80,6 +80,7 @@ beforeEach(() => {
   call.mockResolvedValue({ ok: true })
   vi.mocked(buildTerrosClient).mockReturnValue({ call } as unknown as ReturnType<typeof buildTerrosClient>)
   vi.mocked(loadInternalSchemaWithStatus).mockResolvedValue({ status: 'unavailable' })
+  vi.mocked(loadStaffEndpoints).mockResolvedValue(undefined)
   vi.stubEnv('TERROS_IMPERSONATE', '')
 })
 
@@ -220,12 +221,21 @@ describe('api call', () => {
     expect(call).toHaveBeenCalledExactlyOnceWith('/not-a-real-endpoint', {})
     expect(stderr.mock.calls).toEqual([
       ['Warning: No endpoint /not-a-real-endpoint in the API schema; run `terros help`. Calling it anyway.'],
-      ['Not Found'],
+      [expect.stringContaining('"code": "not_found"')],
     ])
-    expect(process.exitCode).toBe(1)
+    expect(process.exitCode).toBe(4)
     expect(log).not.toHaveBeenCalled()
     expect(loadOfflineEndpoints).toHaveBeenCalledOnce()
     expect(loadEndpoints).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the invalid-key message as the last plain-text line for the authentication smoke check', async () => {
+    call.mockRejectedValue(Object.assign(new Error('Invalid or unauthorized API key'), { status: 403 }))
+
+    await runCli(['api', 'call', '/account/get'])
+
+    expect(stderr).toHaveBeenCalledExactlyOnceWith('Invalid or unauthorized API key')
+    expect(process.exitCode).toBe(1)
   })
 
   it('still calls an unpublished endpoint and keeps its JSON response on stdout', async () => {
@@ -247,8 +257,12 @@ describe('api call', () => {
       await runCli(['api', 'call', path, '--body', '{"accountId":"Account.example"}'])
 
       expect(call).toHaveBeenCalledExactlyOnceWith(path, { accountId: 'Account.example' })
-      expect(stderr).toHaveBeenCalledExactlyOnceWith('NotFound: Account not found')
-      expect(process.exitCode).toBe(1)
+      expect(JSON.parse(String(stderr.mock.calls[0]?.[0]))).toEqual({
+        type: 'error',
+        code: 'not_found',
+        message: 'Account not found',
+      })
+      expect(process.exitCode).toBe(4)
     }
   )
 
@@ -265,6 +279,41 @@ describe('api call', () => {
 })
 
 describe('an endpoint command', () => {
+  it.each([
+    ['InvalidRequest', 'stageIds contains an unknown stage', 'validation', 3],
+    ['NotFound', 'Company not found', 'not_found', 4],
+    ['NotAuthorized', 'You do not have permission to list companies', 'forbidden', 5],
+  ])('maps API %s to a structured %s failure', async (apiCode, message, code, exitCode) => {
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    schema('/account/list')
+    call.mockRejectedValue(new TerrosApiError({ type: 'error', error: apiCode, message }))
+
+    await runCli(['account', 'list'])
+
+    const output = JSON.parse(String(stderr.mock.calls[0]?.[0]))
+    expect(output).toEqual({
+      type: 'error',
+      code,
+      message: code === 'forbidden' ? `Not permitted for this user: ${message}` : message,
+    })
+    expect(process.exitCode).toBe(exitCode)
+    stderr.mockRestore()
+  })
+
+  it('keeps permission-filter metadata in an otherwise empty success', async () => {
+    schema('/account/list')
+    call.mockResolvedValue({ type: 'success', accounts: [], total: 0, filteredByPermission: true })
+
+    await main(['account', 'list'])
+
+    expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toEqual({
+      type: 'success',
+      accounts: [],
+      total: 0,
+      filteredByPermission: true,
+    })
+  })
+
   it('keeps a leading-zero account match source ID exactly as typed', async () => {
     vi.mocked(loadEndpoints).mockResolvedValue(parseEndpoints(schemaWithParameter('/account/match', 'sourceId')))
 
@@ -680,7 +729,7 @@ describe('extra words after an array flag', () => {
     expect(stderr).toHaveBeenCalledExactlyOnceWith(`--scopes takes comma-separated values; pass --scopes ${values}`)
     expect(loadEndpointsAfterRefresh).not.toHaveBeenCalled()
     expect(call).not.toHaveBeenCalled()
-    expect(process.exitCode).toBe(1)
+    expect(process.exitCode).toBe(2)
   })
 
   it('uses the schema flag name and preserves quotes and numeric-looking words', async () => {
@@ -693,7 +742,7 @@ describe('extra words after an array flag', () => {
       `--tags takes comma-separated values; pass --tags '001,a"b,it'\\''s'`
     )
     expect(call).not.toHaveBeenCalled()
-    expect(process.exitCode).toBe(1)
+    expect(process.exitCode).toBe(2)
   })
 
   it.each([
@@ -726,7 +775,7 @@ describe('extra words after an array flag', () => {
     )
     expect(loadEndpointsAfterRefresh).not.toHaveBeenCalled()
     expect(call).not.toHaveBeenCalled()
-    expect(process.exitCode).toBe(1)
+    expect(process.exitCode).toBe(2)
 
     if (!invalid) {
       await main(['search', '--scopes', values.join(',')])
@@ -751,7 +800,7 @@ describe('extra words after an array flag', () => {
     )
     expect(loadEndpointsAfterRefresh).toHaveBeenCalledOnce()
     expect(call).not.toHaveBeenCalled()
-    expect(process.exitCode).toBe(1)
+    expect(process.exitCode).toBe(2)
   })
 
   it('still sends a JSON array to the endpoint', async () => {
@@ -990,7 +1039,26 @@ it('reports that an endpoint is absent after a successful schema refresh', async
   await main(['company', 'missing'])
 
   expect(clearOpenApiCache).toHaveBeenCalledOnce()
-  expect(process.exitCode).toBe(1)
+  expect(process.exitCode).toBe(2)
+})
+
+it('reports a staff command hidden while impersonating as forbidden, not unknown', async () => {
+  const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  vi.stubEnv('TERROS_IMPERSONATE', 'U.example')
+  schema('/company/update')
+  refreshedSchema('/company/update')
+  vi.mocked(loadStaffEndpoints).mockResolvedValue(parseEndpoints(spec('/company/list', '/company/update')))
+
+  await main(['company', 'list'])
+
+  expect(JSON.parse(String(stderr.mock.calls[0]?.[0]))).toEqual({
+    type: 'error',
+    code: 'forbidden',
+    message: 'Command `terros company list` is not permitted for this user.',
+  })
+  expect(process.exitCode).toBe(5)
+  expect(log).not.toHaveBeenCalled()
+  stderr.mockRestore()
 })
 
 it('retries a newly available endpoint once after refreshing the schema', async () => {
@@ -1043,7 +1111,7 @@ describe('unknown endpoint flags', () => {
       expect(errorOutput()).not.toContain('api refresh')
       expect(loadEndpointsAfterRefresh).toHaveBeenCalledOnce()
       expect(call).not.toHaveBeenCalled()
-      expect(process.exitCode).toBe(1)
+      expect(process.exitCode).toBe(2)
 
       process.exitCode = undefined
       stderr.mockClear()
@@ -1068,7 +1136,7 @@ describe('unknown endpoint flags', () => {
     expect(errorOutput()).not.toContain('api refresh')
     expect(loadEndpointsAfterRefresh).toHaveBeenCalledOnce()
     expect(call).not.toHaveBeenCalled()
-    expect(process.exitCode).toBe(1)
+    expect(process.exitCode).toBe(2)
   })
 
   it('accepts a newly added parameter even when it resembles a cached flag', async () => {
@@ -1099,7 +1167,7 @@ describe('unknown endpoint flags', () => {
     expect(errorOutput()).not.toContain('schema')
     expect(errorOutput()).not.toContain('api refresh')
     expect(call).not.toHaveBeenCalled()
-    expect(process.exitCode).toBe(1)
+    expect(process.exitCode).toBe(2)
   })
 
   it.each(['available', 'failed'] as const)(
@@ -1116,7 +1184,7 @@ describe('unknown endpoint flags', () => {
       expect(errorOutput()).not.toContain('Did you mean')
       expect(loadEndpointsAfterRefresh).toHaveBeenCalledOnce()
       expect(call).not.toHaveBeenCalled()
-      expect(process.exitCode).toBe(1)
+      expect(process.exitCode).toBe(2)
     }
   )
 })
@@ -1153,7 +1221,7 @@ it('reports an unsupported parameter after discovering an endpoint without refre
   expect(loadEndpointsAfterRefresh).toHaveBeenCalledOnce()
   expect(clearOpenApiCache).toHaveBeenCalledOnce()
   expect(call).not.toHaveBeenCalled()
-  expect(process.exitCode).toBe(1)
+  expect(process.exitCode).toBe(2)
 })
 
 it('does not execute an unknown command when the schema could not be refreshed', async () => {
@@ -1166,7 +1234,7 @@ it('does not execute an unknown command when the schema could not be refreshed',
 
   expect(loadEndpointsAfterRefresh).toHaveBeenCalledOnce()
   expect(call).not.toHaveBeenCalled()
-  expect(process.exitCode).toBe(1)
+  expect(process.exitCode).toBe(2)
 })
 
 it('does not refresh the schema for a typo in a built-in subcommand', async () => {
@@ -1243,26 +1311,27 @@ describe('acting as a customer', () => {
       expect(errorOutput()).not.toContain('api refresh')
       expect(loadEndpointsAfterRefresh).not.toHaveBeenCalled()
       expect(call).not.toHaveBeenCalled()
-      expect(process.exitCode).toBe(1)
+      expect(process.exitCode).toBe(2)
     }
   )
 
   // A staff caller read another company's NotFound as "the record does not exist".
   it.each([
-    ['NotFound', 'Area not found'],
-    ['NotAuthorized', 'You do not have permission to view this account.'],
-    ['InvalidRequest', 'Unauthorized workflow IDs: WF.example'],
-  ])('tells staff acting as themselves that a %s may be another company', async (code, message) => {
+    ['NotFound', 'Area not found', 'not_found', 4],
+    ['NotAuthorized', 'You do not have permission to view this account.', 'forbidden', 5],
+    ['InvalidRequest', 'Unauthorized workflow IDs: WF.example', 'validation', 3],
+  ])('tells staff acting as themselves that a %s may be another company', async (code, message, cliCode, exitCode) => {
     asStaff()
     schema('/area/get')
     call.mockRejectedValue(new TerrosApiError({ type: 'error', error: code, message }))
 
     await main(['area', 'get'])
 
-    expect(errorOutput()).toContain(`${code}: ${message}`)
+    expect(errorOutput()).toContain(`"code": "${cliCode}"`)
+    expect(errorOutput()).toContain(message)
     expect(errorOutput()).toContain('TERROS_IMPERSONATE=<userId>')
     expect(log).not.toHaveBeenCalled()
-    expect(process.exitCode).toBe(1)
+    expect(process.exitCode).toBe(exitCode)
   })
 
   it('leaves stdout JSON unchanged when it hints at an empty list', async () => {

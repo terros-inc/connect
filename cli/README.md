@@ -225,6 +225,34 @@ Pass parameters as flags:
 terros <command> [<subcommand> ...] --name "Acme Inc." --active true
 ```
 
+### Errors and exit codes
+
+Typed API domain and permission failures are JSON on standard error, with a stable `code` for scripts and a readable
+`message`:
+
+```json
+{
+  "type": "error",
+  "code": "not_found",
+  "message": "Account not found"
+}
+```
+
+Successful responses remain on standard output. A successful list or match can include
+`"filteredByPermission": true`; keep that field when deciding whether an empty result means no data. An account match
+with no result can also include `triedOn`, listing the keys the API tried.
+
+| Exit | Code             | Meaning                                               |
+| ---- | ---------------- | ----------------------------------------------------- |
+| 1    | `internal_error` | The CLI failed before it could classify the request.  |
+| 2    | usage            | The command, subcommand, or flag syntax is not valid. |
+| 3    | `validation`     | The API rejected an input value.                      |
+| 4    | `not_found`      | The requested record does not exist.                  |
+| 5    | `forbidden`      | The command or record is not permitted for this user. |
+| 6    | `api_error`      | Another API or HTTP failure occurred.                 |
+
+Set `TERROS_DEBUG=1` to replace structured output for an unexpected thrown error with its stack trace.
+
 Parameter values are validated based on the Terros API schema. Supported values
 include strings, numbers, booleans, arrays, and JSON objects. Pass an array as
 one JSON value, quoted for your shell, as in the `--ids` example below. Scalar arrays
@@ -431,8 +459,9 @@ terros whoami                 # production, with its own sign-in
 Each non-production environment keeps its own cached API schema
 under `~/.config/terros/env/<name>/` (localhost uses `localhost/port-<port>`). Production keeps `~/.config/terros/`, so nothing
 changes for customers who never set the option. `terros whoami` prints an
-`environment:` line, and errors start with `[<name>]`, whenever the backend is
-not production. `TERROS_API_ENDPOINT` also selects a backend and its separate
+`environment:` line whenever the backend is not production. Plain-text errors
+start with `[<name>]`; structured errors include an `environment` field instead.
+`TERROS_API_ENDPOINT` also selects a backend and its separate
 sign-in and schema cache, but only `https://api.terros.com`,
 `https://api.<stage>.terros.com` and `http://localhost` are accepted; any other
 host is refused so that no credential can be sent to it. If both options are set,

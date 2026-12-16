@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { environmentApiKey, resolveEnvironment } from '@terros-inc/connect-common'
 import { AuthRequiredError, getTokens, readTokens } from '@terros-inc/connect-common/auth'
-import { loadInternalSpec } from '@terros-inc/mcp-core'
+import { loadInternalSpec, parseEndpoints, type EndpointGroups } from '@terros-inc/mcp-core'
 import { buildTerrosClient } from '../api/query'
 import { readCache, writeCache } from '../cache'
 import { reportError } from '../reportError'
@@ -60,4 +60,13 @@ export async function loadInternalSchemaWithStatus(): Promise<InternalSchemaResu
 
 export async function loadInternalSchema(): Promise<string | undefined> {
   return (await loadInternalSchemaWithStatus()).schema
+}
+
+/** The staff schema without impersonation, used only to distinguish a hidden command from a misspelling. */
+export async function loadStaffEndpoints(): Promise<EndpointGroups | undefined> {
+  const schema = await loadInternalSpec({
+    client: buildTerrosClient({ impersonateUserId: '' }),
+    internalCompanyId: 'C:tantalim',
+  })
+  return schema === undefined ? undefined : parseEndpoints(schema)
 }

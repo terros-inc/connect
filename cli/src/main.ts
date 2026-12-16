@@ -1,4 +1,5 @@
 import { interactiveSignInRefusal, resolveEnvironment } from '@terros-inc/connect-common'
+import { AuthRequiredError } from '@terros-inc/connect-common/auth'
 import {
   buildEndpointInput,
   CommandCollisionError,
@@ -21,6 +22,7 @@ import { buildTerrosClient } from './api/query'
 import { runApiHistoryQuery } from './apiHistory'
 import { signInWithSensitiveScope } from './auth/auth0'
 import { clearOpenApiCache } from './cache'
+import { classifyCliError, reportCliError, reportDomainError } from './cliErrors'
 import { commandRegistry, getCommandGroup } from './commands'
 import {
   buildCliCommandTree,
@@ -30,6 +32,7 @@ import {
   matchCommand,
   type CommandLevel,
 } from './commandTree'
+import { loadStaffEndpoints } from './crud/internal'
 import { formatOutput } from './formatOutput'
 import { companyScopeHint, impersonationFlagMessage } from './impersonation'
 import { INPUT_FILE_FLAG, readInputFile } from './inputFile'
@@ -80,8 +83,8 @@ export function parseArgv(argv: string[], stringFlags: string[] = []): minimist.
 }
 
 /**
- * Run the CLI, printing a failure as its one-line message on standard error and exiting 1. Causes and stack traces are
- * for debugging, so only `TERROS_DEBUG=1` prints the whole error.
+ * Run the CLI, printing a structured failure on standard error. Causes and stack traces are for debugging, so only
+ * `TERROS_DEBUG=1` prints the whole error.
  */
 export async function runCli(argv: string[]): Promise<void> {
   // Held until the error is reported, so a failure is labelled with the environment it ran against.
@@ -91,12 +94,22 @@ export async function runCli(argv: string[]): Promise<void> {
     restore = scope.restore
     await main(scope.argv)
   } catch (error) {
-    if (process.env.TERROS_DEBUG === '1' || !(error instanceof Error)) reportError(error)
-    else reportError(error.message)
-    process.exitCode = 1
+    if (error instanceof AuthRequiredError || isApiKeyAuthenticationError(error)) {
+      reportError(error.message)
+      process.exitCode = 1
+      return
+    }
+    const failure = classifyCliError(error)
+    if (process.env.TERROS_DEBUG === '1') reportError(error)
+    else reportError(failure.output)
+    process.exitCode = failure.exitCode
   } finally {
     restore()
   }
+}
+
+function isApiKeyAuthenticationError(error: unknown): error is Error {
+  return error instanceof Error && error.message === 'Invalid or unauthorized API key'
 }
 
 /** Agents and people type these out of habit; they ask for help wherever they appear, as a trailing `help` word does. */
@@ -180,9 +193,13 @@ async function run(argv: string[]): Promise<void> {
   let { level, refreshStatus } = await loadCommandLevelWithRefresh(words, argv)
   const arrayHint = arrayFlagHint(argv, level)
   if (level.unmatched.length > 0 || arrayHint) {
+    if (!arrayHint && (await isCommandNotPermitted(words))) {
+      reportDomainError('forbidden', `Command \`terros ${words.join(' ')}\` is not permitted for this user.`)
+      return
+    }
     reportError(arrayHint ?? unknownCommandMessage(words, level, refreshStatus))
     console.log(formatLevelHelp(level))
-    process.exitCode = 1
+    process.exitCode = 2
     return
   }
 
@@ -202,12 +219,12 @@ async function run(argv: string[]): Promise<void> {
     const impersonationMessage = impersonationFlagMessage(error.parameters)
     if (impersonationMessage !== undefined) {
       reportError(impersonationMessage)
-      process.exitCode = 1
+      process.exitCode = 2
       return
     }
     if (refreshStatus !== undefined) {
       reportError(unknownParameterMessage(error, endpoint, refreshStatus))
-      process.exitCode = 1
+      process.exitCode = 2
       return
     }
 
@@ -216,9 +233,13 @@ async function run(argv: string[]): Promise<void> {
     refreshStatus = refreshed.schemaStatus
     level = await loadCommandLevel(words, Promise.resolve(refreshed.endpoints))
     if (level.unmatched.length > 0 || !level.node.endpoint) {
+      if (await isCommandNotPermitted(words)) {
+        reportDomainError('forbidden', `Command \`terros ${words.join(' ')}\` is not permitted for this user.`)
+        return
+      }
       reportError(unknownCommandMessage(words, level, refreshStatus))
       console.log(formatLevelHelp(level))
-      process.exitCode = 1
+      process.exitCode = 2
       return
     }
 
@@ -231,7 +252,7 @@ async function run(argv: string[]): Promise<void> {
     } catch (retryError) {
       if (!(retryError instanceof UnknownParameterError)) throw retryError
       reportError(unknownParameterMessage(retryError, endpoint, refreshStatus))
-      process.exitCode = 1
+      process.exitCode = 2
       return
     }
   }
@@ -258,9 +279,8 @@ async function run(argv: string[]): Promise<void> {
   } catch (error) {
     const hint = await companyScopeHint({ error })
     if (hint === undefined) throw error
-    reportError(error instanceof Error ? error.message : error)
+    reportCliError(error)
     console.error(hint)
-    process.exitCode = 1
     return
   }
   if (upload) await uploadToResponse(response, upload)
@@ -354,9 +374,13 @@ async function showHelp(words: string[], requestedDepth: unknown): Promise<void>
 
   const level = await loadCommandLevel(words, loadOfflineEndpoints())
   if (level.unmatched.length > 0) {
+    if (await isCommandNotPermitted(words)) {
+      reportDomainError('forbidden', `Command \`terros ${words.join(' ')}\` is not permitted for this user.`)
+      return
+    }
     reportError(unknownCommandMessage(words, level))
     console.log(formatLevelHelp(level))
-    process.exitCode = 1
+    process.exitCode = 2
     return
   }
 
@@ -390,6 +414,19 @@ async function showHelp(words: string[], requestedDepth: unknown): Promise<void>
   }
 
   console.log(formatLevelHelp(level))
+}
+
+async function isCommandNotPermitted(words: string[]): Promise<boolean> {
+  if (!process.env.TERROS_IMPERSONATE) return false
+  try {
+    const endpoints = await loadStaffEndpoints()
+    if (!endpoints) return false
+    const level = matchCommand(buildCliCommandTree(endpoints, commandRegistry), commandRegistry, words)
+    return level.unmatched.length === 0 && (level.node.endpoint !== undefined || level.subcommands.length > 0)
+  } catch {
+    // Failure to prove that the command exists must not turn a misspelling into a permission claim.
+    return false
+  }
 }
 
 /**

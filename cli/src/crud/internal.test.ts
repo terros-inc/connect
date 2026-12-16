@@ -5,7 +5,7 @@ import { getTokens } from '@terros-inc/connect-common/auth'
 import { parseEndpoints } from '@terros-inc/mcp-core'
 import { buildTerrosClient } from '../api/query'
 import { clearOpenApiCache, clearRuntimeCaches } from '../cache'
-import { cacheKey, loadInternalSchema, loadInternalSchemaWithStatus } from './internal'
+import { cacheKey, loadInternalSchema, loadInternalSchemaWithStatus, loadStaffEndpoints } from './internal'
 
 const home = vi.hoisted(() => ({ path: '' }))
 vi.mock('node:os', async (importOriginal) => ({
@@ -72,6 +72,17 @@ it('loads the JSON internal schema and caches the full profile and schema privat
   expect((await stat(directory)).mode & 0o777).toBe(0o700)
   expect((await stat(join(directory, 'profile.json'))).mode & 0o777).toBe(0o600)
   expect((await stat(join(directory, 'openapi.json'))).mode & 0o777).toBe(0o600)
+})
+
+it('checks the staff command set without carrying impersonation into the lookup', async () => {
+  vi.stubEnv('TERROS_IMPERSONATE', 'U.example')
+
+  const endpoints = await loadStaffEndpoints()
+
+  expect(endpoints).toHaveProperty('company.list.path', '/company/list')
+  expect(buildTerrosClient).toHaveBeenCalledWith({ impersonateUserId: '' })
+  expect(call).toHaveBeenCalledWith('user/profile', {})
+  expect(get).toHaveBeenCalledWith('openapi')
 })
 
 it('reuses caches before 24 hours and refreshes both at exactly 24 hours', async () => {
