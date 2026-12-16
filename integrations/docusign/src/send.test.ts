@@ -4,6 +4,8 @@ import { sendAccount, type DocusignDeps } from './outgoing.ts'
 
 // Intent: TECH-9189 — an envelope is sent only when the account enters the trigger stage, once.
 const accountId = 'Account.example1' as AccountId
+// Entries are real times: a delivery only counts as a move into the stage while the entry is recent.
+const T0 = Date.now()
 const TRIGGER = 'S.sendPaperwork'
 const PENDING = 'S.pending'
 const FIELD = 'CF.sendRecord'
@@ -36,7 +38,7 @@ function webhook(stageId: string): AccountWebhookData {
 // An in-memory account API holding the stored stage and custom fields. Every call yields once, so two deliveries
 // started together interleave their reads and writes the way two requests do.
 function fakeTerros(stageId: string, record?: string) {
-  let clock = 1
+  let clock = T0
   const stored = {
     accountId,
     workflowStageId: stageId,
@@ -85,7 +87,7 @@ function fakeTerros(stageId: string, record?: string) {
   }
 }
 
-function fakeDocusign(envelopeStatus: 'ok' | number | 'network' | 'opaque404' | 'unconfirmed' = 'ok') {
+function fakeDocusign(envelopeStatus: 'ok' | number | 'network' | 'opaque404' | 'unknownCode' | 'unconfirmed' = 'ok') {
   const envelopes: unknown[] = []
   // Every create request, including one whose answer is lost before it is read.
   const attempts = { posts: 0 }
@@ -99,6 +101,7 @@ function fakeDocusign(envelopeStatus: 'ok' | number | 'network' | 'opaque404' | 
       if (envelopeStatus === 'ok') return Response.json({ envelopeId: `env-${envelopes.length}`, status: 'sent' })
       if (envelopeStatus === 'unconfirmed') return Response.json({ envelopeId: 'env-draft', status: 'created' })
       if (envelopeStatus === 'opaque404') return new Response('{}', { status: 404 })
+      if (envelopeStatus === 'unknownCode') return Response.json({ errorCode: 'SOMETHING_NEW' }, { status: 400 })
       // Docusign's own refusals carry an errorCode; a 5xx does not.
       const body = envelopeStatus < 500 ? { errorCode: 'TEMPLATE_ID_INVALID', message: 'example' } : {}
       return Response.json(body, { status: envelopeStatus })
@@ -124,6 +127,76 @@ describe('send once', () => {
     expect(t.writes).toEqual([])
   })
 
+  test('a delivery for another stage is skipped without reading the account', async () => {
+    const t = fakeTerros(TRIGGER)
+    const get = vi.spyOn((t.terros as unknown as { account: { get: () => unknown } }).account, 'get')
+    await run(webhook(PENDING), t, fakeDocusign())
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  // Intent: only entering the stage sends. An account that was already there when Send was installed has an old entry,
+  // so editing it must not read as an entry.
+  test('an edit to an account that entered the stage long before sends nothing', async () => {
+    const t = fakeTerros(TRIGGER)
+    t.stored.workflowHistory = [{ stageId: TRIGGER, timestamp: T0 - 2 * 60 * 60 * 1000 }]
+    const d = fakeDocusign()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await run(webhook(TRIGGER), t, d)
+    expect(d.attempts.posts).toBe(0)
+    expect(t.writes).toEqual([])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('NOT sent'))
+  })
+
+  // Intent: an aborted claim must not make its entry look new again; the web undo can restore it.
+  test('an entry whose claim was released does not send when an undo restores it', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const api = t.terros as unknown as { account: { update: (input: never) => Promise<unknown> } }
+    const update = api.account.update
+    let moved = false
+    api.account.update = async (input: never) => {
+      const result = await update(input)
+      if (!moved) {
+        moved = true
+        t.moveTo(PENDING)
+      }
+      return result
+    }
+    await run(webhook(TRIGGER), t, d)
+    expect(t.record()).toMatch(new RegExp(`^released:${T0}:`))
+    t.stored.workflowStageId = TRIGGER
+    t.stored.workflowHistory = [{ stageId: TRIGGER, timestamp: T0 }]
+    await run(webhook(TRIGGER), t, d)
+    expect(d.attempts.posts).toBe(0)
+  })
+
+  // Intent: a queued delivery must not supply a removed value; the stored account decides every mapped value.
+  test('values removed since the delivery are not sent from the delivery', async () => {
+    const t = fakeTerros(TRIGGER)
+    t.stored.customFields['CF.unit'] = null
+    const d = fakeDocusign()
+    const delivered = webhook(TRIGGER) as unknown as Record<string, unknown>
+    delivered.customFieldMap = { 'CF.unit': 'Unit 5' }
+    await sendAccount(
+      delivered as never,
+      { ...config, fieldMappings: { ...config.fieldMappings, 'CF.unit': 'unit' } },
+      secrets,
+      t.terros,
+      d.deps
+    )
+    expect(d.envelopes[0]).toMatchObject({
+      templateRoles: [{ tabs: { textTabs: [{ tabLabel: 'unit', value: '' }] } }],
+    })
+  })
+
+  test('a signer removed from the stored account is not taken from the delivery', async () => {
+    const t = fakeTerros(TRIGGER)
+    delete t.stored.resident
+    const d = fakeDocusign()
+    await expect(run(webhook(TRIGGER), t, d)).rejects.toThrow('Missing signer.email mapping')
+    expect(d.attempts.posts).toBe(0)
+  })
+
   test('entering the trigger stage creates one envelope and records it', async () => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()
@@ -138,7 +211,7 @@ describe('send once', () => {
         ]),
       },
     })
-    expect(t.record()).toBe('sent:1:env-1')
+    expect(t.record()).toBe(`sent:${T0 + 0}:env-1`)
   })
 
   test('edits while the account stays in the trigger stage, including the echo of its own writes, send nothing', async () => {
@@ -155,7 +228,7 @@ describe('send once', () => {
     const d = fakeDocusign()
     await Promise.all([run(webhook(TRIGGER), t, d), run(webhook(TRIGGER), t, d), run(webhook(TRIGGER), t, d)])
     expect(d.envelopes).toHaveLength(1)
-    expect(t.record()).toBe('sent:1:env-1')
+    expect(t.record()).toBe(`sent:${T0 + 0}:env-1`)
   })
 
   test('the stage move Docusign makes after sending creates nothing', async () => {
@@ -165,7 +238,7 @@ describe('send once', () => {
     t.moveTo(PENDING)
     await run(webhook(PENDING), t, d)
     expect(d.envelopes).toHaveLength(1)
-    expect(t.record()).toBe('sent:1:env-1')
+    expect(t.record()).toBe(`sent:${T0 + 0}:env-1`)
   })
 
   test('entering the trigger stage again, such as after a decline, sends a new envelope', async () => {
@@ -179,14 +252,14 @@ describe('send once', () => {
     t.moveTo(TRIGGER)
     await run(webhook(TRIGGER), t, d)
     expect(d.envelopes).toHaveLength(2)
-    expect(t.record()).toBe('sent:4:env-2')
+    expect(t.record()).toBe(`sent:${T0 + 3}:env-2`)
   })
 
   test('a delivery older than the account neither sends nor empties a live record', async () => {
-    const t = fakeTerros(TRIGGER, 'sent:1:env-1')
+    const t = fakeTerros(TRIGGER, `sent:${T0 + 0}:env-1`)
     const d = fakeDocusign()
     await run(webhook(PENDING), t, d)
-    expect(t.record()).toBe('sent:1:env-1')
+    expect(t.record()).toBe(`sent:${T0 + 0}:env-1`)
     t.moveTo(PENDING)
     t.stored.customFields = {}
     await run(webhook(TRIGGER), t, d)
@@ -201,10 +274,10 @@ describe('send once', () => {
     t.moveTo(TRIGGER)
     await run(webhook(TRIGGER), t, d)
     expect(d.envelopes).toHaveLength(2)
-    expect(t.record()).toBe('sent:3:env-2')
+    expect(t.record()).toBe(`sent:${T0 + 2}:env-2`)
     // The late exit delivery finds the account back in the stage and leaves its record alone.
     await run(webhook(PENDING), t, d)
-    expect(t.record()).toBe('sent:3:env-2')
+    expect(t.record()).toBe(`sent:${T0 + 2}:env-2`)
   })
 
   test('a delivery that waits for Docusign sign-in does not overwrite what another delivery settled meanwhile', async () => {
@@ -223,7 +296,7 @@ describe('send once', () => {
     }
     await sendAccount(webhook(TRIGGER), config, secrets, t.terros, slow)
     expect(d.envelopes).toHaveLength(1)
-    expect(t.record()).toBe('sent:1:env-1')
+    expect(t.record()).toBe(`sent:${T0 + 0}:env-1`)
   })
 
   test('the envelope names its attempt, and recovery points at that attempt rather than the account', async () => {
@@ -231,10 +304,10 @@ describe('send once', () => {
     const ok = fakeDocusign()
     await run(webhook(TRIGGER), t, ok)
     expect(ok.envelopes[0]).toMatchObject({
-      transactionId: `${accountId}:1`,
+      transactionId: `${accountId}:${T0}`,
       customFields: {
         textCustomFields: expect.arrayContaining([
-          { name: 'terrosSendAttempt', value: `${accountId}:1`, show: 'false' },
+          { name: 'terrosSendAttempt', value: `${accountId}:${T0}`, show: 'false' },
         ]),
       },
     })
@@ -242,7 +315,7 @@ describe('send once', () => {
     const lost = fakeDocusign('network')
     t.moveTo(PENDING)
     t.moveTo(TRIGGER)
-    await expect(run(webhook(TRIGGER), t, lost)).rejects.toThrow(`custom field is ${accountId}:3`)
+    await expect(run(webhook(TRIGGER), t, lost)).rejects.toThrow(`custom field is ${accountId}:${T0 + 2}`)
   })
 
   // Intent: sales's findCurrentWorkflowStageEntry (stage.test.ts): an action that keeps the stage adds a history item
@@ -255,7 +328,7 @@ describe('send once', () => {
     t.moveTo(TRIGGER)
     await run(webhook(TRIGGER), t, d)
     expect(d.envelopes).toHaveLength(1)
-    expect(t.record()).toBe('sent:1:env-1')
+    expect(t.record()).toBe(`sent:${T0 + 0}:env-1`)
   })
 
   test('a history a caller wrote cannot start a second send: an undo back into the stage keeps its entry', async () => {
@@ -264,7 +337,7 @@ describe('send once', () => {
     await run(webhook(TRIGGER), t, d)
     t.moveTo(PENDING)
     t.stored.workflowStageId = TRIGGER
-    t.stored.workflowHistory = [{ stageId: TRIGGER, timestamp: 1 }]
+    t.stored.workflowHistory = [{ stageId: TRIGGER, timestamp: T0 }]
     await run(webhook(TRIGGER), t, d)
     expect(d.envelopes).toHaveLength(1)
   })
@@ -273,9 +346,9 @@ describe('send once', () => {
     {
       name: 'a move backdated into the stage, so the history ends elsewhere',
       history: [
-        [TRIGGER, 1],
-        [TRIGGER, 2],
-        [PENDING, 3],
+        [TRIGGER, T0 + 0],
+        [TRIGGER, T0 + 1],
+        [PENDING, T0 + 2],
       ],
     },
     { name: 'no history at all, as on the legacy status path', history: [] },
@@ -308,7 +381,7 @@ describe('send once', () => {
     }
     await sendAccount(webhook(TRIGGER), config, secrets, t.terros, slow)
     expect(d.envelopes).toHaveLength(1)
-    expect(t.record()).toBe('sent:3:env-1')
+    expect(t.record()).toBe(`sent:${T0 + 2}:env-1`)
   })
 
   test('a send that finishes after the account entered the stage again does not overwrite the newer claim', async () => {
@@ -330,7 +403,7 @@ describe('send once', () => {
     }
     await sendAccount(webhook(TRIGGER), config, secrets, t.terros, slow)
     expect(d.envelopes).toHaveLength(2)
-    expect(t.record()).toBe('sent:3:env-2')
+    expect(t.record()).toBe(`sent:${T0 + 2}:env-2`)
   })
 
   test('an undo back to an earlier entry after two sends is never a fresh entry', async () => {
@@ -340,14 +413,14 @@ describe('send once', () => {
     t.moveTo(PENDING)
     t.moveTo(TRIGGER)
     await run(webhook(TRIGGER), t, d)
-    expect(t.record()).toBe('sent:3:env-2')
+    expect(t.record()).toBe(`sent:${T0 + 2}:env-2`)
     t.moveTo(PENDING)
     // The web undo rewrites the history to its earlier form, which ends in the first entry again.
-    t.stored.workflowHistory = [{ stageId: TRIGGER, timestamp: 1 }]
+    t.stored.workflowHistory = [{ stageId: TRIGGER, timestamp: T0 }]
     t.stored.workflowStageId = TRIGGER
     await run(webhook(TRIGGER), t, d)
     expect(d.envelopes).toHaveLength(2)
-    expect(t.record()).toBe('sent:3:env-2')
+    expect(t.record()).toBe(`sent:${T0 + 2}:env-2`)
   })
 
   test('a stale delivery that reaches the first read after a re-entry sends the stored account, not its old data', async () => {
@@ -378,15 +451,16 @@ describe('send once', () => {
     }
     await run(webhook(TRIGGER), t, d)
     expect(d.envelopes).toEqual([])
-    expect(t.record()).toBeUndefined()
+    expect(t.record()).toMatch(new RegExp(`^released:${T0}:`))
     await run(webhook(TRIGGER), t, d)
     expect(d.envelopes).toHaveLength(1)
-    expect(t.record()).toBe('sent:3:env-1')
+    expect(t.record()).toBe(`sent:${T0 + 2}:env-1`)
   })
 
   test.each([
     { name: 'an unknown 4xx answer', status: 'opaque404' },
     { name: 'a 2xx answer for an envelope that is not dispatched', status: 'unconfirmed' },
+    { name: 'a 4xx with an error code Docusign does not document as a refusal', status: 'unknownCode' },
   ] as const)(
     '$name leaves the attempt unresolved and never tells anyone to overwrite a newer claim',
     async ({ status }) => {
@@ -395,7 +469,7 @@ describe('send once', () => {
       const error = await run(webhook(TRIGGER), t, d).catch((e: unknown) => e)
       expect(error).toBeInstanceOf(PermanentError)
       expect(t.record()).toMatch(/^sending:/)
-      expect((error as Error).message).toMatch(/only if the field still reads sending:/)
+      expect((error as Error).message).toMatch(/onlyIfCustomField expecting sending:/)
       await run(webhook(TRIGGER), t, d)
       expect(d.attempts.posts).toBe(1)
     }
@@ -420,7 +494,7 @@ describe('send once', () => {
     await Promise.all([run(webhook(TRIGGER), t, d), run(webhook(TRIGGER), t, d)])
     expect(arrived).toBeGreaterThanOrEqual(2)
     expect(d.attempts.posts).toBe(1)
-    expect(t.record()).toBe('sent:1:env-1')
+    expect(t.record()).toBe(`sent:${T0 + 0}:env-1`)
   })
 
   test('the claim and the settle save only while the field holds what they read', async () => {
@@ -430,7 +504,10 @@ describe('send once', () => {
     const conditions = (t.writes as { onlyIfCustomField?: { fieldId: string; value?: string } }[]).map(
       (w) => w.onlyIfCustomField
     )
-    expect(conditions).toEqual([{ fieldId: FIELD }, { fieldId: FIELD, value: expect.stringMatching(/^sending:1:/) }])
+    expect(conditions).toEqual([
+      { fieldId: FIELD },
+      { fieldId: FIELD, value: expect.stringMatching(new RegExp(`^sending:${T0}:`)) },
+    ])
   })
 
   test.each([
@@ -466,7 +543,7 @@ describe('send once', () => {
   })
 
   test.each([
-    { lookup: 'found', sends: 1, record: /^sent:1:env-first$/, rejects: false },
+    { lookup: 'found', sends: 1, record: new RegExp(`^sent:${T0}:env-first$`), rejects: false },
     { lookup: 'empty', sends: 0, record: /^sending:/, rejects: true },
     { lookup: 'draft', sends: 0, record: /^sending:/, rejects: true },
     { lookup: 'processing', sends: 0, record: /^sending:/, rejects: true },
@@ -508,7 +585,7 @@ describe('send once', () => {
       } else await expect(result).resolves.toEqual({ envelopeId: 'env-first', status: 'sent' })
       expect(t.record()).toMatch(record)
       expect(posts).toBe(1)
-      expect(seen[1]).toContain(`transaction_ids=${encodeURIComponent(`${accountId}:1`)}`)
+      expect(seen[1]).toContain(`transaction_ids=${encodeURIComponent(`${accountId}:${T0}`)}`)
     }
   )
 

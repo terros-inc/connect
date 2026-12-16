@@ -42,8 +42,8 @@ export const handler = wrapConnectHandler<AccountWebhook, EnvelopeResult | void,
   }
 )
 
-// Creates one envelope when an account enters the trigger stage. Edits while it stays there, parallel deliveries and
-// the stage moves this app makes itself (Docusign's webhook) send nothing; leaving the stage and entering it again
+// Creates one envelope when an account enters the trigger stage. Edits while it stays there, parallel deliveries (one
+// conditional save claims the entry) and the stage moves this app makes itself (Docusign's webhook) send nothing; leaving the stage and entering it again
 // sends a new one. An envelope request that may have been created is never retried.
 export async function sendAccount(
   account: AccountWebhookData | undefined,
@@ -69,7 +69,7 @@ export async function sendAccount(
 
   // The recipients and tab values come from the stored account that gave this entry, not from the delivery: a delivery
   // that waited in the queue holds the data of an earlier entry.
-  const data = webhookShape(account, entry.account)
+  const data = webhookShape(account.id, entry.account)
 
   const { dsIntegrationKey, dsUserId, dsPrivateKey } = secrets
   if (!dsIntegrationKey) throw new IntegrationError('Missing Docusign auth secret: dsIntegrationKey')
@@ -194,10 +194,10 @@ export async function sendAccount(
                 uncertain: `Docusign answered ${reason} naming the transaction ID, and its lookup did not confirm an envelope`,
               }
         } else if (isStructuredRefusal(text) && envRes.status !== 429) {
-          // Docusign's own error object (an errorCode) on a 4xx says the request was rejected before it created anything.
+          // A documented rejection code on a 4xx says the request was refused before it created anything.
           outcome = { refused: reason }
         } else {
-          // Any other 4xx, such as a gateway's page or an empty body, is not Docusign's documented refusal.
+          // Any other 4xx, such as a gateway's page, an empty body or an unrecognized code, is not a documented refusal.
           outcome = { uncertain: `Docusign answered ${reason} with an answer that does not say nothing was created` }
         }
       } else {
@@ -214,8 +214,8 @@ export async function sendAccount(
       `Docusign may have created an envelope for account ${accountId} (${outcome.uncertain}), so it is not sent ` +
         `again and the account's send record stays ${token}. Look in Docusign for an envelope whose transaction ID or ` +
         `terrosSendAttempt custom field is ${attempt} (an earlier agreement for the account has another one). If you find ` +
-        `one that was sent, replace the record with sent:${claimedEntry}:<its envelope ID>, but only if the field still reads ${token}: ` +
-        "if it holds a newer entry's record, leave it. The attempt stays " +
+        `one that was sent, replace the record with sent:${claimedEntry}:<its envelope ID> using a conditional save (account update's ` +
+        `onlyIfCustomField expecting ${token}), so a newer entry's record is never overwritten. The attempt stays ` +
         'unresolved until someone confirms the outcome in Docusign: a search that finds nothing does not prove nothing ' +
         'was created, since Docusign keeps transaction IDs for only 7 days.'
     )
@@ -229,7 +229,7 @@ export async function sendAccount(
       token,
       failed,
       `Docusign did not create an envelope for account ${accountId} (${outcome.refused}), but replacing its send ` +
-        `record ${token} failed. Replace it only if the field still reads ${token}.`,
+        `record ${token} failed. Replace it only with a conditional save (onlyIfCustomField expecting ${token}).`,
       deps.sleep
     )
     throw new PermanentError(
@@ -247,7 +247,7 @@ export async function sendAccount(
     token,
     `sent:${claimedEntry}:${envelope.envelopeId}`,
     `Docusign envelope ${envelope.envelopeId} was created for account ${accountId}, but saving it as the account's ` +
-      `send record failed. Replace the record with sent:${claimedEntry}:${envelope.envelopeId} by hand, but only if the field still reads ${token}.`,
+      `send record failed. Replace the record with sent:${claimedEntry}:${envelope.envelopeId} by hand, only with a conditional save (onlyIfCustomField expecting ${token}).`,
     deps.sleep
   )
   return envelope
@@ -281,23 +281,37 @@ async function findEnvelope(
   }
 }
 
-// Docusign's error object on a 4xx: JSON with an errorCode.
+// Error codes Docusign documents for a request it rejected before creating anything. Any other code, or an answer
+// that is not Docusign's error object, does not say nothing was created.
+const REFUSAL_CODES = new Set([
+  'INVALID_REQUEST_BODY',
+  'INVALID_EMAIL_ADDRESS_FOR_RECIPIENT',
+  'TEMPLATE_ID_INVALID',
+  'USER_AUTHENTICATION_FAILED',
+  'AUTHORIZATION_INVALID_TOKEN',
+  'USER_LACKS_PERMISSIONS',
+  'ACCOUNT_LACKS_PERMISSIONS',
+])
+
 function isStructuredRefusal(body: string): boolean {
   try {
-    return typeof (JSON.parse(body) as { errorCode?: unknown }).errorCode === 'string'
+    const { errorCode } = JSON.parse(body) as { errorCode?: unknown }
+    return typeof errorCode === 'string' && REFUSAL_CODES.has(errorCode)
   } catch {
     return false
   }
 }
 
-// The account as the webhook shapes it, from the stored account, so one read gives both the entry and the data.
-function webhookShape(delivered: AccountWebhookData, stored: AccountData): AccountWebhookData {
+// The account as the webhook shapes it, from the stored account alone: nothing of the delivery is mixed in, so a
+// value cleared since the delivery stays cleared and every mapped value comes from the read that gave the entry.
+// Only the resident, the address and custom fields can be mapped.
+function webhookShape(accountId: AccountData['accountId'], stored: AccountData): AccountWebhookData {
   return {
-    ...delivered,
-    resident: stored.resident ?? delivered.resident,
-    address: (stored.location as AccountWebhookData['address']) ?? delivered.address,
-    customFieldMap: stored.customFields ?? delivered.customFieldMap,
-  }
+    id: accountId,
+    resident: stored.resident,
+    address: stored.location as AccountWebhookData['address'],
+    customFieldMap: stored.customFields,
+  } as AccountWebhookData
 }
 
 function resolveField(account: AccountWebhookData, ref: string): string | undefined {

@@ -14,11 +14,14 @@ export type Terros = Pick<TerrosClient, 'account'>
 
 // The send-once record lives in one custom field, never in externalLeadId: one CONNECT webhook serves every Connect
 // app in a company and other apps own that attribute. It names the stage entry it belongs to, so entering the
-// stage again is a new entry that sends even though nothing emptied the old record, and the record is never cleared.
-//   sending:<entry>:<time>/<id>  a delivery claimed the entry and is creating the envelope
-//   sent:<entry>:<envelopeId>    the envelope exists
-//   failed:<entry>:<time>:<why>  Docusign refused the envelope; nothing was created
-const STATES = ['sending', 'sent', 'failed']
+// stage again is a new entry that sends even though nothing emptied the old record. The record only moves forward
+// to a later entry or to the outcome of the same entry; it is never emptied or lowered, since a lower or empty
+// record would let an undo make an entry that was already claimed look new.
+//   sending:<entry>:<time>/<id>   a delivery claimed the entry and is creating the envelope
+//   sent:<entry>:<envelopeId>     the envelope exists
+//   failed:<entry>:<time>:<why>   Docusign refused the envelope; nothing was created
+//   released:<entry>:<time>       the claim was given back unused because the account left the stage or re-entered it
+const STATES = ['sending', 'sent', 'failed', 'released']
 const RECORD = new RegExp(`^(${STATES.join('|')}):(\\d+):`)
 
 export const isRecord = (value: unknown): value is string => typeof value === 'string' && RECORD.test(value)
@@ -53,6 +56,11 @@ export function currentEntry(history: WorkflowHistoryItem[] | undefined, stageId
   }
   return String(entry.timestamp)
 }
+
+// A delivery follows its change within seconds; an entry older than this was not made by the change being delivered.
+// Without this, an edit to an account that was already in the stage (before Send was installed, or before its trigger
+// was set) looks like an entry, because the history alone cannot say whether a delivery is the transition or a later edit.
+export const ENTRY_WINDOW_MS = 60 * 60 * 1000
 
 type Stored = { account: AccountData; inStage: boolean; record: string; entry: string | undefined }
 
@@ -123,10 +131,9 @@ export async function enter(
   payloadStageId: string | undefined,
   trigger: Trigger
 ): Promise<{ skip: string; notSent?: true } | { entry: string; account: AccountData }> {
+  if (payloadStageId !== trigger.stageId) return { skip: `stage ${payloadStageId} is not the trigger stage` }
   const stored = await readStored(terros, accountId, trigger)
-  if (!stored.inStage) return { skip: `stage ${payloadStageId} is not the trigger stage` }
-  if (payloadStageId !== trigger.stageId)
-    return { skip: 'the delivery is older than the account: it was not in the trigger stage' }
+  if (!stored.inStage) return { skip: 'the delivery is older than the account: it has left the trigger stage' }
   if (!stored.entry) {
     return {
       notSent: true,
@@ -137,6 +144,14 @@ export async function enter(
     }
   }
   if (handled(stored.record, stored.entry)) return { skip: `already handled (${stored.record})` }
+  if (Date.now() - Number(stored.entry) > ENTRY_WINDOW_MS) {
+    return {
+      notSent: true,
+      skip:
+        'the agreement was NOT sent: the account has been in the trigger stage for over an hour, so this delivery is ' +
+        'an edit, not the move into it',
+    }
+  }
   return { entry: stored.entry, account: stored.account }
 }
 
@@ -165,8 +180,10 @@ export async function claim(
   const after = await readStored(terros, accountId, trigger)
   if (after.record !== token) return { skip: 'another delivery replaced the claim' }
   if (!after.inStage || after.entry !== observedEntry) {
-    // Give the claim back (only while the field still holds it) and leave the entry to its own delivery.
-    await settle(terros, accountId, trigger, token, before.record || null, 'releasing the claim failed', async () => {})
+    // Give the claim back (only while the field still holds it) and leave a re-entry to its own delivery. The record
+    // says released rather than going back to what it was, so an undo to this entry cannot make it send later.
+    const released = `released:${observedEntry}:${new Date().toISOString()}`
+    await settle(terros, accountId, trigger, token, released, 'releasing the claim failed', async () => {})
     return { skip: 'the account left the trigger stage or entered it again while it was claimed' }
   }
   return { token }
