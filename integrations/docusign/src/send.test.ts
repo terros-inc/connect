@@ -1,6 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { type AccountId, type AccountWebhookData, PermanentError } from '@terros-inc/sdk'
-import { INVALID_REQUEST_CODE } from './claim.ts'
 import { sendAccount, type DocusignDeps } from './outgoing.ts'
 
 // Intent: TECH-9189 — an envelope is sent only when the account enters the trigger stage, once.
@@ -215,18 +214,111 @@ describe('send once', () => {
     expect(get.mock.calls.every(([input]) => input.consistentRead === true)).toBe(true)
   })
 
-  test('a read after the claim that fails releases the claim and sends nothing', async () => {
+  // Intent: a claim whose verification never succeeds sends nothing, fails the run with a visible reason, and is recorded
+  // as unsent so the same entry's delivery can claim again; a delivery that already created one never gets this far.
+  test('a final read that keeps failing records the entry as unsent, fails the run and lets the delivery retry', async () => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()
     const api = t.terros as unknown as { account: { get: (input: Record<string, unknown>) => Promise<unknown> } }
     const get = api.account.get
+    let failing = true
+    api.account.get = async (input) => {
+      if (failing && t.writes.length > 0) throw new Error('read failed')
+      return get(input)
+    }
+    const failed = run(webhook(TRIGGER), t, d)
+    await expect(failed).rejects.toThrow('did not send: the stage could not be verified')
+    await failed.catch((error) => expect(error).not.toBeInstanceOf(PermanentError))
+    expect(d.attempts.posts).toBe(0)
+    expect(t.record()).toMatch(new RegExp(`^unsent:${T0}:`))
+    failing = false
+    await run(webhook(TRIGGER), t, d)
+    await run(webhook(TRIGGER), t, d)
+    expect(d.attempts.posts).toBe(1)
+    expect(t.record()).toMatch(new RegExp(`^sent:${T0}:`))
+  })
+
+  test('an unsent record is not declared when it cannot be saved, so the entry stays held', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const api = t.terros as unknown as {
+      account: { get: (input: Record<string, unknown>) => Promise<unknown>; update: (input: never) => Promise<unknown> }
+    }
+    const get = api.account.get
+    const update = api.account.update
     api.account.get = async (input) => {
       if (t.writes.length > 0) throw new Error('read failed')
       return get(input)
     }
+    api.account.update = async (input: never) => {
+      if (t.writes.length > 0) throw new Error('socket hang up')
+      return update(input)
+    }
+    await expect(run(webhook(TRIGGER), t, d)).rejects.toBeInstanceOf(PermanentError)
+    expect(d.attempts.posts).toBe(0)
+    expect(t.record()).toMatch(new RegExp(`^sending:${T0}:`))
+  })
+
+  // Intent: a refused marker save is definite, so it is not retried and the record keeps its claim, whatever the envelope
+  // outcome was (here an envelope exists).
+  test('a marker save refused after the envelope was created is not retried and says so', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const api = t.terros as unknown as { account: { update: (input: never) => Promise<unknown> } }
+    const update = api.account.update
+    let saves = 0
+    api.account.update = async (input: never) => {
+      if (++saves === 2) throw Object.assign(new Error('refused'), { code: 'InvalidRequest' })
+      return update(input)
+    }
+    await expect(run(webhook(TRIGGER), t, d)).rejects.toThrow(/env-1 was created.*the record still holds sending:/s)
+    expect(saves).toBe(2)
+    expect(d.attempts.posts).toBe(1)
+  })
+
+  // Intent: existing mappings keep working from the stored account, and one it cannot fill is refused before any claim.
+  test('a workflow stage name mapping is filled from the stored account', async () => {
+    const t = fakeTerros(TRIGGER)
+    t.stored.workflowStageName = 'Send Paperwork'
+    const d = fakeDocusign()
+    await sendAccount(
+      entering(webhook(TRIGGER), t),
+      { ...config, fieldMappings: { ...config.fieldMappings, 'workflowState.stageName': 'stage' } },
+      secrets,
+      t.terros,
+      d.deps
+    )
+    expect(d.envelopes[0]).toMatchObject({
+      templateRoles: [{ tabs: { textTabs: [{ tabLabel: 'stage', value: 'Send Paperwork' }] } }],
+    })
+  })
+
+  test('a mapping the stored account cannot fill is refused before any claim or send', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    await expect(
+      sendAccount(
+        entering(webhook(TRIGGER), t),
+        { ...config, fieldMappings: { ...config.fieldMappings, 'nonexistentRoot.value': 'tab' } },
+        secrets,
+        t.terros,
+        d.deps
+      )
+    ).rejects.toThrow('not available from the stored account')
+    expect(d.attempts.posts).toBe(0)
+    expect(t.writes).toEqual([])
+  })
+
+  // Intent: the field is reserved for Send's records; a value someone else put there is never overwritten.
+  test('a claim field that holds a foreign value sends and writes nothing', async () => {
+    const t = fakeTerros(TRIGGER, 'owned by another tool')
+    const d = fakeDocusign()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await run(webhook(TRIGGER), t, d)
     expect(d.attempts.posts).toBe(0)
-    expect(t.record()).toMatch(new RegExp(`^released:${T0}:`))
+    expect(t.writes).toEqual([])
+    expect(t.record()).toBe('owned by another tool')
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('NOT sent'))
   })
 
   // Intent: when the conditional save is refused as an invalid request (whatever its message) the claim is not made and nothing is sent, and the log says why.
@@ -240,7 +332,7 @@ describe('send once', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const api = t.terros as unknown as { account: { update: (input: never) => Promise<unknown> } }
     api.account.update = async () => {
-      throw Object.assign(new Error(message), { code: INVALID_REQUEST_CODE })
+      throw Object.assign(new Error(message), { code: 'InvalidRequest' })
     }
     await run(webhook(TRIGGER), t, d)
     expect(d.attempts.posts).toBe(0)
@@ -330,11 +422,8 @@ describe('send once', () => {
     expect(t.record()).toBe(`sent:${T0 + 2}:env-1`)
   })
 
-  // Intent: a claim that cannot be confirmed by reading the account back sends nothing and is given back.
-  test.each([
-    { name: 'a stale read that does not show the claim', read: 'stale' },
-    { name: 'a failed read', read: 'fails' },
-  ])('$name after the claim sends nothing and gives the claim back', async ({ read }) => {
+  // Intent: a claim that a working read does not show sends nothing and is given back for good.
+  test('a read after the claim that does not show it sends nothing and gives the claim back', async () => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()
     const api = t.terros as unknown as {
@@ -352,7 +441,6 @@ describe('send once', () => {
     api.account.get = async () => {
       // The first read is enter's, the second claim's, the third the read-back.
       if (++reads === 3) {
-        if (read === 'fails') throw new Error('read failed')
         const stale = (await get()) as { account: { customFields: Record<string, unknown> } }
         stale.account.customFields = {}
         return stale
@@ -365,8 +453,9 @@ describe('send once', () => {
     expect(t.record()).toMatch(new RegExp(`^released:${T0}:`))
   })
 
-  // Intent: Send changes only its marker; a stage move saved while it claims stays.
-  test('a stage move saved during the claim survives and nothing is sent', async () => {
+  // Intent: an exit that the final read observes stops the send. (That a stage write survives the marker save is the
+  // account API's guarantee, not shown by this in-memory stand-in.)
+  test('a stage move that the final read observes sends nothing', async () => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()
     const api = t.terros as unknown as { account: { update: (input: never) => Promise<unknown> } }
@@ -644,7 +733,7 @@ describe('send once', () => {
     expect(t.record()).toBe(`sent:${T0 + 2}:env-2`)
   })
 
-  test('a stale delivery that reaches the first read after a re-entry sends the stored account, not its old data', async () => {
+  test('a delivery for the current entry carrying old resident data sends the stored account, not that data', async () => {
     const t = fakeTerros(TRIGGER)
     t.stored.resident = { firstName: 'Quinn', email: 'new@example.test' }
     const d = fakeDocusign()
@@ -747,7 +836,7 @@ describe('send once', () => {
       }
       const result = run(webhook(TRIGGER), t, d)
       if (landed) await result
-      else await expect(result).rejects.toThrow('socket hang up')
+      else await expect(result).rejects.toThrow('the stage could not be verified')
       expect(d.attempts.posts).toBe(sends)
     }
   )

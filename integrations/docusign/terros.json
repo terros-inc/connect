@@ -8,18 +8,18 @@
       "entrypoint": "src/outgoing.ts",
       "type": "outgoing",
       "dataType": "Account",
-      "description": "Terros to Docusign. Creates one envelope when an account enters triggerStageId. An account created in that stage gets its agreement too. Edits while it stays there and the stage moves from Docusign's own events create none; entering the stage again sends a new one. Recipients come from the stored account. An account whose workflow history does not end in the trigger stage, or whose delivery is not the save that wrote the entry (it must carry the entry time), sends nothing and is logged as not sent.",
+      "description": "Terros to Docusign. Creates one envelope when an account enters triggerStageId. An account created in that stage gets its agreement too. Edits while it stays there and the stage moves from Docusign's own events create none; entering the stage again sends a new one. Recipients come from the stored account. An account whose workflow history does not end in the trigger stage, or whose delivery is not the save that wrote the entry (it must carry the entry time), sends nothing and is logged as not sent, and a save that is not the entry (an ordinary edit) is skipped quietly. A claim that cannot be verified fails the run as not sent and can be delivered again.",
       "configSchema": [
         {
           "name": "triggerStageId",
           "type": "workflow-stage",
-          "description": "Required. The stage that sends an envelope when an account enters it. It must not be a stage the Docusign incoming webhook moves accounts into."
+          "description": "Required. The stage that sends an envelope when an account enters it. It must not be a stage the Docusign incoming webhook's stage mappings move accounts into."
         },
         {
           "name": "claimFieldId",
           "type": "string",
           "customFieldAccess": "write",
-          "description": "Required. Terros account custom field ID (CF.*) of a text field reserved for this app, where Send records that an envelope was sent. It holds one latest record, for the newest stage entry Send has claimed, and Send never empties it. Show it to nobody and let nothing else write to it."
+          "description": "Required. Terros account custom field ID (CF.*) of a text field reserved for this app, where Send records that an envelope was sent. It holds one latest record, for the newest stage entry Send has claimed, and Send never empties it. Show it to nobody and let nothing else write to it: Send never overwrites a value that is not its own record."
         },
         {
           "name": "dsAuthServer",

@@ -43,8 +43,9 @@ export const handler = wrapConnectHandler<AccountWebhook, EnvelopeResult | void,
 )
 
 // Creates one envelope when an account enters the trigger stage. Edits while it stays there, parallel deliveries (one
-// conditional save claims the entry) and the stage moves this app makes itself (Docusign's webhook) send nothing; leaving the stage and entering it again
-// sends a new one. An envelope request that may have been created is never retried.
+// conditional save claims the entry) and the stage moves this app makes itself send nothing, which needs a trigger stage
+// that Docusign's own callbacks (the incoming webhook's stage mappings) never move accounts into; leaving the stage and
+// entering it again sends a new one. An envelope request that may have been created is never retried.
 export async function sendAccount(
   account: AccountWebhookData | undefined,
   scriptConfig: DocusignScriptConfig,
@@ -88,6 +89,7 @@ export async function sendAccount(
     const recipient: Record<string, string | undefined> = {}
     const textTabs: { tabLabel: string; value: string; locked: string }[] = []
     for (const [fieldRef, target] of Object.entries(scriptConfig.fieldMappings ?? {})) {
+      assertMappable(shaped, fieldRef)
       const value = resolveField(shaped, fieldRef)
       if (target.startsWith('signer.') || target.startsWith('cc.')) {
         recipient[target] = value
@@ -137,8 +139,10 @@ export async function sendAccount(
   }
   const { access_token } = (await tokenRes.json()) as { access_token: string }
 
-  const claim = await claimAccount(terros, account.id, trigger, entry.entry)
+  const claim = await claimAccount(terros, account.id, trigger, entry.entry, deps.sleep)
   if ('skip' in claim) {
+    // A failed run, which Connect may deliver again; the claim was recorded as unsent, so a retry may send.
+    if (claim.retryable) throw new Error(`Account ${accountId}: ${claim.skip}`)
     if (claim.notSent) console.warn(`Account ${accountId}: ${claim.skip}`)
     else console.log(`Skipping account ${accountId}: ${claim.skip}`)
     return
@@ -319,7 +323,28 @@ function webhookShape(accountId: AccountData['accountId'], stored: AccountData):
     resident: stored.resident,
     address: stored.location as AccountWebhookData['address'],
     customFieldMap: stored.customFields,
+    workflowState: {
+      workflowId: stored.workflowId,
+      stageId: stored.workflowStageId,
+      stageName: stored.workflowStageName,
+      actionId: stored.workflowActionId,
+      actionName: stored.workflowActionName,
+    },
   } as unknown as AccountWebhookData
+}
+
+// Top-level names a mapping can read: the webhook's own, which the stored account is shaped to, and the stored
+// account's fields. Anything else is not available after the claim, so it is refused before any claim rather than
+// sent as a blank tab or a missing recipient.
+const WEBHOOK_ROOTS = ['id', 'resident', 'address', 'customFieldMap', 'workflowState', 'owner', 'closer', 'teamId']
+
+function assertMappable(shaped: AccountWebhookData, ref: string): void {
+  const root = removePayloadPrefix(String(ref).trim()).split('.')[0] ?? ''
+  if (String(ref).trim().startsWith('CF.') || WEBHOOK_ROOTS.includes(root) || root in shaped) return
+  throw new PermanentError(
+    `The mapping ${ref} is not available from the stored account, so Send cannot fill it and sends nothing. Map a ` +
+      'stored account field (resident.*, address.*, workflowState.*, owner.*, CF.*) instead.'
+  )
 }
 
 function resolveField(account: AccountWebhookData, ref: string): string | undefined {
