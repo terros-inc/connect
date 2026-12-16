@@ -313,7 +313,7 @@ export async function claim(
             'conditional save), so Send sends nothing rather than risk two envelopes',
         }
       }
-      return unverified('the claim save was not answered and the account could not be read back')
+      return unverified('the claim save was not confirmed')
     }
     // A read-back that shows the account gone from the entry is final: a later undo must not bring that visit back.
     // Only a claim that read confirmed as this run's own is given back.

@@ -84,8 +84,14 @@ export async function sendAccount(
 
   // Built once now so a missing signer fails before any token or claim, and again from the account read back after the
   // claim, which is what the envelope carries: a value corrected or removed while signing in is not sent stale.
+  // The audit times are the triggering delivery's, which the stage entry verified: the claim's own save stamps a new
+  // updatedAt, so reading it after the claim would put the reservation time, possibly another date, on the agreement.
+  const audit = {
+    createdAt: account.createdAt ?? auditText(entry.account.createdAt),
+    updatedAt: account.updatedAt ?? auditText(entry.account.updatedAt),
+  }
   const buildRoles = (stored: AccountData) => {
-    const shaped = webhookShape(account.id, stored)
+    const shaped = { ...webhookShape(account.id, stored), ...audit } as AccountWebhookData
     const recipient: Record<string, string | undefined> = {}
     const textTabs: { tabLabel: string; value: string; locked: string }[] = []
     for (const [fieldRef, target] of Object.entries(scriptConfig.fieldMappings ?? {})) {
@@ -315,6 +321,10 @@ function isStructuredRefusal(body: string): boolean {
 
 // ISO text with the America/Los_Angeles offset and millisecond precision, as the webhook writes its audit times. A
 // locked tab shows this text, and the UTC form can fall on another calendar date.
+function auditText(ms: number | undefined): string | undefined {
+  return ms === undefined ? undefined : pacificIso(ms)
+}
+
 function pacificIso(ms: number): string {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-US', {
@@ -346,12 +356,10 @@ function webhookShape(accountId: AccountData['accountId'], stored: AccountData):
   return {
     ...stored,
     id: accountId,
-    // The webhook's owner and closer carry their user ID, which the stored account keeps beside them, and its audit
-    // times are Pacific-offset ISO text where the stored account has epoch milliseconds.
-    owner: stored.owner && { ...stored.owner, userId: stored.ownerId },
-    closer: stored.closer && { ...stored.closer, userId: stored.closerId },
-    createdAt: stored.createdAt === undefined ? undefined : pacificIso(stored.createdAt),
-    updatedAt: stored.updatedAt === undefined ? undefined : pacificIso(stored.updatedAt),
+    // The webhook's owner and closer carry their user ID, which the stored account keeps beside them even when the
+    // optional profile details are absent.
+    owner: stored.owner || stored.ownerId ? { ...stored.owner, userId: stored.ownerId } : undefined,
+    closer: stored.closer || stored.closerId ? { ...stored.closer, userId: stored.closerId } : undefined,
     resident: stored.resident,
     address: stored.location as AccountWebhookData['address'],
     customFieldMap: stored.customFields,

@@ -27,6 +27,9 @@ const config = {
   fieldMappings: { 'resident.email': 'signer.email', 'resident.firstName': 'signer.name' },
 }
 
+// 2026-12-16T09:00:00Z, a later Pacific date than the saves the tests start from.
+const SAVE_STAMP = Date.UTC(2026, 11, 16, 9, 0, 0)
+
 function webhook(stageId: string): AccountWebhookData {
   return {
     id: accountId,
@@ -80,6 +83,8 @@ function fakeTerros(stageId: string, record?: string) {
             if (value === null) delete stored.customFields[key]
             else stored.customFields[key] = value
           }
+          // Sales stamps updatedAt on every save, this one included.
+          stored.updatedAt = SAVE_STAMP
           return { type: 'success', account: structuredClone(stored) }
         },
       },
@@ -425,6 +430,96 @@ describe('send once', () => {
         },
       ],
     })
+  })
+
+  // Intent: the agreement keeps the triggering save's audit time; the claim's own save stamps a later one that must not
+  // reach the tab.
+  test('updatedAt keeps the time before the claim save stamped its own', async () => {
+    const t = fakeTerros(TRIGGER)
+    t.stored.updatedAt = Date.UTC(2026, 11, 15, 7, 30, 0)
+    const d = fakeDocusign()
+    await sendAccount(
+      entering(webhook(TRIGGER), t),
+      { ...config, fieldMappings: { ...config.fieldMappings, updatedAt: 'updatedTab' } },
+      secrets,
+      t.terros,
+      d.deps
+    )
+    expect(t.stored.updatedAt).toBe(SAVE_STAMP)
+    expect(d.envelopes[0]).toMatchObject({
+      templateRoles: [{ tabs: { textTabs: [{ tabLabel: 'updatedTab', value: '2026-12-14T23:30:00.000-08:00' }] } }],
+    })
+  })
+
+  // Intent: owner and closer user IDs map even when the optional profile details are absent.
+  test('owner and closer user IDs map without their profiles', async () => {
+    const t = fakeTerros(TRIGGER)
+    t.stored.ownerId = 'U.owner-example'
+    t.stored.closerId = 'U.closer-example'
+    const d = fakeDocusign()
+    await sendAccount(
+      entering(webhook(TRIGGER), t),
+      {
+        ...config,
+        fieldMappings: { ...config.fieldMappings, 'owner.userId': 'ownerTab', 'closer.userId': 'closerTab' },
+      },
+      secrets,
+      t.terros,
+      d.deps
+    )
+    expect(d.envelopes[0]).toMatchObject({
+      templateRoles: [
+        {
+          tabs: {
+            textTabs: [
+              { tabLabel: 'ownerTab', value: 'U.owner-example' },
+              { tabLabel: 'closerTab', value: 'U.closer-example' },
+            ],
+          },
+        },
+      ],
+    })
+  })
+
+  // Intent: a lost claim save whose read-back shows the exit and a different older record, written by another delivery
+  // while the request was in flight, still ends the run: the stage then comes back, and the competing record would
+  // otherwise allow another claim.
+  test('a competing older record seen with the exit does not allow another claim after an undo', async () => {
+    const t = fakeTerros(TRIGGER, `sent:${T0 - 5}:env-old`)
+    const d = fakeDocusign()
+    const competing = `sent:${T0 - 1}:env-other`
+    const api = t.terros as unknown as {
+      account: { get: (input: Record<string, unknown>) => Promise<unknown>; update: (input: never) => Promise<unknown> }
+    }
+    const get = api.account.get
+    const update = api.account.update
+    let runUpdates = 0
+    let lost = false
+    let undone = false
+    api.account.update = async (input: never) => {
+      runUpdates++
+      if (!lost) {
+        lost = true
+        t.stored.customFields[FIELD] = competing
+        t.moveTo('S.other')
+        throw new Error('socket hang up')
+      }
+      return update(input)
+    }
+    api.account.get = async (input) => {
+      const result = await get(input)
+      if (lost && !undone) {
+        undone = true
+        t.stored.workflowStageId = TRIGGER
+        t.stored.workflowHistory.pop()
+      }
+      return result
+    }
+    await run(webhook(TRIGGER), t, d)
+    expect(undone).toBe(true)
+    expect(runUpdates).toBe(1)
+    expect(d.attempts.posts).toBe(0)
+    expect(t.record()).toBe(competing)
   })
 
   test('a team membership mapping the stored account cannot fill is refused before any claim', async () => {
