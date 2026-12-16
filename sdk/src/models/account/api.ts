@@ -1,6 +1,6 @@
 import type { ApiSuccess } from '@terros-inc/connect-common'
 import type { CompanyId } from '../company'
-import { type CustomFieldId, type CustomFieldMap } from '../customFields'
+import { type CustomFieldId, type CustomFieldMap, type CustomFieldType } from '../customFields'
 import { type RangeFilter, type CustomFieldFilter } from '../customFields/model'
 import type { LatLng } from '../location'
 import type { RoleId, SmallUser, TeamId, UserId, UserIdentifier } from '../user'
@@ -125,7 +125,7 @@ export type AccountUpdateInput = {
    * Save only while the custom field holds `value`; `null` or omitted means the field must be empty. Otherwise nothing
    * is saved and the call fails with `Conflict`, which is never retried.
    */
-  onlyIfCustomField?: { fieldId: CustomFieldId; value?: CustomFieldValue | null }
+  onlyIfCustomField?: { fieldId: CustomFieldId; value?: CustomFieldType }
 }
 
 export type AccountUpdateSuccess = ApiSuccess<{
