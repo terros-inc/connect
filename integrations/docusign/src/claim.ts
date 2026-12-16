@@ -23,12 +23,27 @@ export type Terros = Pick<TerrosClient, 'account'>
 //   released:<entry>:<time>       the claim was given back unused because the account left the stage or re-entered it
 //   unsent:<entry>:<time>         the claim could not be verified before any create, so nothing was sent; the same entry's
 //                                 delivery may claim again (every other state ends that entry)
-const STATES = ['sending', 'sent', 'failed', 'released', 'unsent']
-const RECORD = new RegExp(`^(${STATES.join('|')}):(\\d+):`)
+// A value is a Send record only when it has every part of one, so foreign text that merely starts like one (a bare
+// `unsent:123:`) is never taken for it and never overwritten.
+const TIME = '\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z'
+const RECORDS = [
+  new RegExp(`^sending:(\\d+):${TIME}/[0-9a-f]{8}$`),
+  new RegExp(`^sent:(\\d+):\\S+$`),
+  new RegExp(`^failed:(\\d+):${TIME}:.+$`, 's'),
+  new RegExp(`^released:(\\d+):${TIME}$`),
+  new RegExp(`^unsent:(\\d+):${TIME}$`),
+]
 
-export const isRecord = (value: unknown): value is string => typeof value === 'string' && RECORD.test(value)
+const recordEntry = (record: string): string | undefined => {
+  for (const pattern of RECORDS) {
+    const match = pattern.exec(record)
+    if (match) return match[1]
+  }
+  return undefined
+}
 
-const recordEntry = (record: string): string | undefined => RECORD.exec(record)?.[2]
+export const isRecord = (value: unknown): value is string =>
+  typeof value === 'string' && recordEntry(value) !== undefined
 
 export type Trigger = { stageId: string; claimFieldId: CustomFieldId }
 
@@ -94,7 +109,8 @@ async function readStored(terros: Terros, accountId: AccountId, trigger: Trigger
   return {
     account,
     inStage: account.workflowStageId === trigger.stageId,
-    record: typeof record === 'string' ? record : '',
+    // A populated value that is not text is somebody else's data: it is read as foreign, never as an empty field.
+    record: typeof record === 'string' ? record : record === undefined || record === null ? '' : JSON.stringify(record),
     entry: currentEntry(account.workflowHistory, trigger.stageId),
   }
 }
@@ -116,10 +132,13 @@ const isInvalidRequest = (error: unknown): boolean =>
 
 const isConflict = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === 'Conflict'
 
-// Sets the claim field to `value` only while it still holds `expected` ('' for empty), in one call. Returns false on
-// a Conflict, which is never retried. Any other failure is an unknown answer: the save may or may not have landed, so
-// the field is read back and only a field holding `value` counts as written; a field still holding `expected` means
-// the save did not land, and the original error is thrown.
+type Write = { written: boolean; seen?: Stored }
+
+// Sets the claim field to `value` only while it still holds `expected` ('' for empty), in one call. A Conflict is
+// never retried. Any other failure is an unknown answer: the save may or may not have landed, so the field is read
+// back and only a field holding `value` counts as written; a field still holding `expected` means the save did not
+// land, and the original error is thrown. A write confirmed by that read carries the read (`seen`), because it may
+// already show the account gone from the entry, which the caller must not lose.
 async function writeRecord(
   terros: Terros,
   accountId: AccountId,
@@ -127,24 +146,24 @@ async function writeRecord(
   expected: string,
   value: string | null,
   sleep: Sleep = pause
-): Promise<boolean> {
+): Promise<Write> {
   const input: ConditionalUpdate = {
     account: { accountId, customFieldsPatch: { [trigger.claimFieldId]: value } },
     onlyIfCustomField: { fieldId: trigger.claimFieldId, ...(expected ? { value: expected } : {}) },
   }
   try {
     await terros.account.update(input)
-    return true
+    return { written: true }
   } catch (error) {
-    if (isConflict(error)) return false
+    if (isConflict(error)) return { written: false }
     if (isInvalidRequest(error))
       throw new SaveRefused('the conditional save was refused as an invalid request', { cause: error })
-    const { record } = await readStored(terros, accountId, trigger).catch(() =>
+    const seen = await readStored(terros, accountId, trigger).catch(() =>
       readAgain(terros, accountId, trigger, sleep, error)
     )
-    if (record === (value ?? '')) return true
-    if (record === expected) throw error
-    return false
+    if (seen.record === (value ?? '')) return { written: true, seen }
+    if (seen.record === expected) throw error
+    return { written: false }
   }
 }
 
@@ -218,8 +237,9 @@ export type Claim = { token: string; account: AccountData } | { skip: string; no
 //
 // When this run cannot confirm its own claim (the save's answer was lost and the account cannot be read, or the final
 // read keeps failing) nothing has been created, so it gives the claim back as `unsent`, which lets the same entry's
-// delivery claim again. That write is conditional on this run's token, so it never touches anyone else's record. If it
-// cannot be confirmed either, settle fails permanently: the entry is then not declared safe to retry.
+// delivery claim again, but only after that write is confirmed; it is conditional on this run's token, so it never
+// touches anyone else's record. If it is not confirmed (a conflict, or it cannot be saved) the run fails permanently
+// and says the entry stays held.
 export async function claim(
   terros: Terros,
   accountId: AccountId,
@@ -229,7 +249,7 @@ export async function claim(
 ): Promise<Claim> {
   const token = `sending:${observedEntry}:${new Date().toISOString()}/${randomUUID().slice(0, 8)}`
   const unverified = async (reason: string): Promise<Claim> => {
-    await settle(
+    const confirmed = await settle(
       terros,
       accountId,
       trigger,
@@ -238,6 +258,16 @@ export async function claim(
       'this attempt did not send, but recording that it is safe to try again failed',
       sleep
     )
+    // Only a write this run saw land says the entry may claim again. Otherwise the record may still hold the token
+    // (or a delayed save of it may yet land), so no retry is offered and the entry stays held.
+    if (!confirmed) {
+      throw new PermanentError(
+        `This attempt did not send: the stage could not be verified (${reason}), and no envelope was created. Recording ` +
+          `that the entry may be tried again could not be confirmed, so the account's send record may stay ${token} ` +
+          'and the entry is held. Replace it with a conditional save (onlyIfCustomField expecting that value) only after ' +
+          'checking that no envelope exists.'
+      )
+    }
     return {
       notSent: true,
       retryable: true,
@@ -247,15 +277,16 @@ export async function claim(
   // A Conflict means the record changed since it was read. That is final if the change handled this entry, but an
   // older entry's delivery may have saved first, so the record is read again and this entry, if still current, tries
   // again against what is stored now. Nothing is created before a claim succeeds, so this never repeats a create.
+  let seen: Stored | undefined
   for (let attempt = 1; ; attempt++) {
     const before = await readStored(terros, accountId, trigger)
     if (!before.inStage) return { skip: 'the account left the trigger stage' }
     if (before.entry !== observedEntry) return { skip: 'the account entered the trigger stage again meanwhile' }
     if (isForeign(before.record)) return foreignSkip(before.record)
     if (handled(before.record, observedEntry)) return { skip: `already handled (${before.record})` }
-    let written: boolean
+    let write: Write
     try {
-      written = await writeRecord(terros, accountId, trigger, before.record, token, sleep)
+      write = await writeRecord(terros, accountId, trigger, before.record, token, sleep)
     } catch (error) {
       if (error instanceof SaveRefused) {
         return {
@@ -267,8 +298,17 @@ export async function claim(
       }
       return unverified('the claim save was not answered and the account could not be read back')
     }
-    if (written) break
+    if (write.written) {
+      seen = write.seen
+      break
+    }
     if (attempt === 3) return { skip: 'another delivery kept claiming first' }
+  }
+  // A claim whose reply was lost and was confirmed by a strong read that already showed the account gone from the
+  // entry is over for good: a later undo must not be able to bring that visit back before the final read.
+  if (seen && (!seen.inStage || seen.entry !== observedEntry)) {
+    await release(terros, accountId, trigger, token, observedEntry)
+    return { skip: 'the account left the trigger stage or entered it again while it was claimed' }
   }
   // The save carries no stage condition, so the account is read once more, a bounded number of times if the read
   // fails. A read that works but does not show the claim, or shows the account gone from the entry, gives the claim
@@ -291,8 +331,8 @@ export async function claim(
 
 // Gives a claim back, only while the field still holds it. The record says released rather than going back to what
 // it was, so an undo to this entry cannot make it send later.
-export const release = (terros: Terros, accountId: AccountId, trigger: Trigger, token: string, entry: string) =>
-  settle(
+export const release = async (terros: Terros, accountId: AccountId, trigger: Trigger, token: string, entry: string) => {
+  await settle(
     terros,
     accountId,
     trigger,
@@ -301,12 +341,14 @@ export const release = (terros: Terros, accountId: AccountId, trigger: Trigger, 
     'releasing the claim failed; no envelope was created',
     async () => {}
   )
+}
 
 // Replaces this delivery's claim with its outcome, in one save that applies only while the field still holds the
-// claim token, so a slow send never overwrites a newer entry's record: on a Conflict it leaves the record alone. A
-// redelivery would see the record and skip the entry, so a failed save is retried here and then reported as permanent
-// for someone to fix by hand. A save refused as an invalid request is definite, so it is not retried: the record
-// keeps the token, and the failure text says what that means for the envelope.
+// claim token, so a slow send never overwrites a newer entry's record: on a Conflict it leaves the record alone and
+// returns false. It returns true only when the write was confirmed. A redelivery would see the record and skip the
+// entry, so a failed save is retried here and then reported as permanent for someone to fix by hand. A save refused as
+// an invalid request is definite, so it is not retried; the refusal comes before the comparison, so it says nothing
+// about what the record holds now.
 export async function settle(
   terros: Terros,
   accountId: AccountId,
@@ -315,16 +357,20 @@ export async function settle(
   value: string | null,
   failure: string,
   sleep: (ms: number) => Promise<void>
-): Promise<void> {
+): Promise<boolean> {
   for (let attempt = 1; ; attempt++) {
     try {
-      if (!(await writeRecord(terros, accountId, trigger, token, value, sleep))) {
+      const { written } = await writeRecord(terros, accountId, trigger, token, value, sleep)
+      if (!written) {
         console.log(`Left account ${accountId}'s send record alone: it no longer holds this send's claim ${token}`)
       }
-      return
+      return written
     } catch (cause) {
       if (cause instanceof SaveRefused) {
-        throw new PermanentError(`${failure} (the save was refused, so the record still holds ${token})`, { cause })
+        throw new PermanentError(
+          `${failure} (the save was refused before it was compared, so the record was not changed by this save)`,
+          { cause }
+        )
       }
       if (attempt === 3) throw new PermanentError(failure, { cause })
       await sleep(attempt * 1000)

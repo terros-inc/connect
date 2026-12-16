@@ -338,9 +338,17 @@ function webhookShape(accountId: AccountData['accountId'], stored: AccountData):
 // sent as a blank tab or a missing recipient.
 const WEBHOOK_ROOTS = ['id', 'resident', 'address', 'customFieldMap', 'workflowState', 'owner', 'closer', 'teamId']
 
+// The workflowState names the stored account can fill. Others the old webhook carried (such as sourceStage) have no
+// current equivalent, so a mapping on one is refused rather than sent as a blank tab or a missing copy recipient.
+const WORKFLOW_STATE_KEYS = ['workflowId', 'stageId', 'stageName', 'actionId', 'actionName']
+
 function assertMappable(shaped: AccountWebhookData, ref: string): void {
-  const root = removePayloadPrefix(String(ref).trim()).split('.')[0] ?? ''
-  if (String(ref).trim().startsWith('CF.') || WEBHOOK_ROOTS.includes(root) || root in shaped) return
+  const parts = removePayloadPrefix(String(ref).trim()).split('.')
+  const root = parts[0] ?? ''
+  if (String(ref).trim().startsWith('CF.')) return
+  if (root === 'workflowState') {
+    if (parts.length === 2 && WORKFLOW_STATE_KEYS.includes(parts[1] ?? '')) return
+  } else if (WEBHOOK_ROOTS.includes(root) || root in shaped) return
   throw new PermanentError(
     `The mapping ${ref} is not available from the stored account, so Send cannot fill it and sends nothing. Map a ` +
       'stored account field (resident.*, address.*, workflowState.*, owner.*, CF.*) instead.'

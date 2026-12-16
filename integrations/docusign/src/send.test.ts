@@ -271,7 +271,9 @@ describe('send once', () => {
       if (++saves === 2) throw Object.assign(new Error('refused'), { code: 'InvalidRequest' })
       return update(input)
     }
-    await expect(run(webhook(TRIGGER), t, d)).rejects.toThrow(/env-1 was created.*the record still holds sending:/s)
+    await expect(run(webhook(TRIGGER), t, d)).rejects.toThrow(
+      /env-1 was created.*the save was refused before it was compared/s
+    )
     expect(saves).toBe(2)
     expect(d.attempts.posts).toBe(1)
   })
@@ -319,6 +321,131 @@ describe('send once', () => {
     expect(t.writes).toEqual([])
     expect(t.record()).toBe('owned by another tool')
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('NOT sent'))
+  })
+
+  // Intent: only a complete Send record counts as one. Text that merely starts like a record, a populated value that is not
+  // text, and a value another tool writes while Send signs in to Docusign are all kept and send nothing.
+  test.each([
+    ['a bare marker prefix', 'unsent:' + T0 + ':'],
+    ['a number', 42],
+    ['a list', ['a']],
+  ])('%s in the claim field is foreign: nothing is written or sent', async (_name, value) => {
+    const t = fakeTerros(TRIGGER)
+    t.stored.customFields[FIELD] = value
+    const d = fakeDocusign()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await run(webhook(TRIGGER), t, d)
+    expect(d.attempts.posts).toBe(0)
+    expect(t.writes).toEqual([])
+    expect(t.stored.customFields[FIELD]).toEqual(value)
+  })
+
+  test('a foreign value that appears while signing in to Docusign is kept and nothing is sent', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fetchToken = d.deps.fetch
+    d.deps.fetch = (async (url: string, init: RequestInit) => {
+      if (String(url).endsWith('/oauth/token')) t.stored.customFields[FIELD] = 'unsent:' + T0 + ':'
+      return fetchToken(url, init)
+    }) as typeof fetch
+    await run(webhook(TRIGGER), t, d)
+    expect(d.attempts.posts).toBe(0)
+    expect(t.writes).toEqual([])
+    expect(t.record()).toBe('unsent:' + T0 + ':')
+  })
+
+  // Intent: a mapping with no current source (the old webhook's workflowState.sourceStage) is refused before any claim, while
+  // a supported workflowState name the account simply has no value for is allowed to be blank.
+  test('an unsupported workflowState path is refused before any claim', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    await expect(
+      sendAccount(
+        entering(webhook(TRIGGER), t),
+        { ...config, fieldMappings: { ...config.fieldMappings, 'workflowState.sourceStage': 'tab' } },
+        secrets,
+        t.terros,
+        d.deps
+      )
+    ).rejects.toThrow('not available from the stored account')
+    expect(d.attempts.posts).toBe(0)
+    expect(t.writes).toEqual([])
+  })
+
+  test('a supported workflowState name the account has no value for sends a blank tab', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    await sendAccount(
+      entering(webhook(TRIGGER), t),
+      { ...config, fieldMappings: { ...config.fieldMappings, 'workflowState.actionName': 'action' } },
+      secrets,
+      t.terros,
+      d.deps
+    )
+    expect(d.attempts.posts).toBe(1)
+  })
+
+  // Intent: a claim whose save reply was lost and whose strong read-back already shows the account gone from the entry is
+  // over: a later undo that brings the stage back cannot make it send.
+  test('an exit seen while resolving a lost claim reply stays terminal after an undo', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const api = t.terros as unknown as {
+      account: { get: (input: Record<string, unknown>) => Promise<unknown>; update: (input: never) => Promise<unknown> }
+    }
+    const get = api.account.get
+    const update = api.account.update
+    let lost = false
+    let undone = false
+    api.account.update = async (input: never) => {
+      const result = await update(input)
+      if (!lost) {
+        lost = true
+        t.moveTo('S.other')
+        throw new Error('socket hang up')
+      }
+      return result
+    }
+    api.account.get = async (input) => {
+      const result = await get(input)
+      if (lost && !undone && t.stored.workflowStageId === 'S.other') {
+        undone = true
+        t.stored.workflowStageId = TRIGGER
+        t.stored.workflowHistory.pop()
+      }
+      return result
+    }
+    await run(webhook(TRIGGER), t, d)
+    expect(undone).toBe(true)
+    expect(d.attempts.posts).toBe(0)
+    expect(t.record()).toMatch(new RegExp(`^released:${T0}:`))
+  })
+
+  // Intent: a run only offers a retry after it saw its unsent record land; a conflict on that write leaves the entry held.
+  test('an unsent write that conflicts fails the run without offering a retry', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const api = t.terros as unknown as {
+      account: { get: (input: Record<string, unknown>) => Promise<unknown>; update: (input: never) => Promise<unknown> }
+    }
+    const get = api.account.get
+    const update = api.account.update
+    api.account.get = async (input) => {
+      if (t.writes.length > 0) throw new Error('read failed')
+      return get(input)
+    }
+    api.account.update = async (input: { account: { customFieldsPatch: Record<string, string> } }) => {
+      if (String(Object.values(input.account.customFieldsPatch)[0]).startsWith('unsent:')) {
+        throw Object.assign(new Error('Conflict'), { code: 'Conflict' })
+      }
+      return update(input as never)
+    }
+    const failed = run(webhook(TRIGGER), t, d)
+    await expect(failed).rejects.toBeInstanceOf(PermanentError)
+    await failed.catch((error) => expect(error.message).not.toMatch(/delivered again/))
+    expect(d.attempts.posts).toBe(0)
+    expect(t.record()).toMatch(/^sending:/)
   })
 
   // Intent: when the conditional save is refused as an invalid request (whatever its message) the claim is not made and nothing is sent, and the log says why.
