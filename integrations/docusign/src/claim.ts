@@ -57,11 +57,9 @@ export function currentEntry(history: WorkflowHistoryItem[] | undefined, stageId
   return String(entry.timestamp)
 }
 
-// The delivery proves it is the move into the stage by carrying the stage the account came from and the time of the
-// entry (workflowState.previousStageId and stageEnteredAt, which sales adds to the account webhook): a save that kept
-// the stage names itself as the previous stage, and a stale delivery names an earlier entry. Both are checked against
-// the stored entry, never against the clock.
-export type DeliveredState = { stageId?: string; previousStageId?: string; stageEnteredAt?: string | number }
+// The delivery proves it is an entry by carrying workflowState.stageEnteredAt, which sales adds to the account webhook
+// only on the save that wrote the current entry. It is checked against the stored entry, never against the clock.
+export type DeliveredState = { stageId?: string; stageEnteredAt?: string | number }
 
 // Sales sends the entry as an ISO time with an offset; the stored entry is the history item's epoch milliseconds.
 const enteredAtMs = (value: string | number): number => (typeof value === 'number' ? value : Date.parse(value))
@@ -151,30 +149,14 @@ export async function enter(
   terros: Terros,
   accountId: AccountId,
   delivered: DeliveredState | undefined,
-  action: string | undefined,
   trigger: Trigger
 ): Promise<{ skip: string; notSent?: true } | { entry: string; account: AccountData }> {
   if (delivered?.stageId !== trigger.stageId) return { skip: `stage ${delivered?.stageId} is not the trigger stage` }
-  // A created account has no earlier record, so sales names no previous stage on an `add`. That explicit event, never
-  // the absence alone, lets an account created in the trigger stage count as entering it, as it does before this
-  // script. An `update` without a previous stage is not told apart from an edit.
-  const created = action === 'add' && !delivered.previousStageId
-  if (
-    (!delivered.previousStageId && !created) ||
-    delivered.stageEnteredAt === undefined ||
-    delivered.stageEnteredAt === null ||
-    delivered.stageEnteredAt === ''
-  ) {
-    return {
-      notSent: true,
-      skip:
-        'the agreement was NOT sent: the delivery does not say which stage the account came from or when it entered ' +
-        'this one (workflowState.previousStageId and stageEnteredAt), so Send cannot tell the move into the stage from ' +
-        'an edit and sends nothing rather than risk an envelope on a guess',
-    }
-  }
-  if (delivered.previousStageId === delivered.stageId) {
-    return { skip: 'an edit of an account already in the trigger stage, not the move into it' }
+  // Sales sends stageEnteredAt only on the save that wrote the account's current stage entry (a first stage, a move or a
+  // re-entry), and leaves it out for an edit within the stage, an undo and any save with no new entry. Its absence is
+  // therefore the ordinary edit, not a gap, and sends nothing. previousStageId is information only and decides nothing.
+  if (delivered.stageEnteredAt === undefined || delivered.stageEnteredAt === null || delivered.stageEnteredAt === '') {
+    return { skip: 'the delivery is not the save that wrote a stage entry' }
   }
   const stored = await readStored(terros, accountId, trigger)
   if (!stored.inStage) return { skip: 'the delivery is older than the account: it has left the trigger stage' }

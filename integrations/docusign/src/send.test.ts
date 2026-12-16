@@ -152,65 +152,39 @@ describe('send once', () => {
     expect(get).not.toHaveBeenCalled()
   })
 
-  // Intent: only entering the stage sends. An edit of an account already in the stage names that stage as the one it came
-  // from, whenever the account entered, so it must not read as an entry.
-  test('an edit to an account already in the trigger stage sends nothing', async () => {
-    const t = fakeTerros(TRIGGER)
-    const d = fakeDocusign()
-    await sendAccount(entering(webhook(TRIGGER), t, { previousStageId: TRIGGER }), config, secrets, t.terros, d.deps)
-    expect(d.attempts.posts).toBe(0)
-    expect(t.writes).toEqual([])
-  })
-
-  // Intent: Send must not email on a guess: a delivery that does not say where the account came from, or when it
-  // entered, is not sent and says so.
+  // Intent: only the save that wrote the stage entry sends. Sales sends stageEnteredAt on a first stage (on an add or on
+  // a later update), a move and a re-entry, and leaves it out for an edit and an undo.
   test.each([
-    ['previousStageId', { previousStageId: undefined }],
-    ['stageEnteredAt', { stageEnteredAt: undefined }],
-  ])('a delivery without %s sends nothing and says it was not sent', async (_name, state) => {
+    ['a first stage on an add', undefined],
+    ['a first stage on an update', undefined],
+    ['a move from another stage', 'S.before'],
+  ])('%s sends one envelope however often it is delivered', async (_name, previousStageId) => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await sendAccount(entering(webhook(TRIGGER), t, state), config, secrets, t.terros, d.deps, 'update')
-    expect(d.attempts.posts).toBe(0)
-    expect(t.writes).toEqual([])
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('NOT sent'))
-  })
-
-  // Intent: accounts created in the trigger stage keep getting their agreement, once. Sales names no previous stage on
-  // a created account, so the explicit `add` event is what tells it from an edit.
-  test('an account created in the trigger stage sends once, however often the add is delivered', async () => {
-    const t = fakeTerros(TRIGGER)
-    const d = fakeDocusign()
-    const add = entering(webhook(TRIGGER), t, { previousStageId: undefined })
-    await sendAccount(add, config, secrets, t.terros, d.deps, 'add')
-    await sendAccount(add, config, secrets, t.terros, d.deps, 'add')
+    const delivery = entering(webhook(TRIGGER), t, { previousStageId })
+    await sendAccount(delivery, config, secrets, t.terros, d.deps)
+    await sendAccount(delivery, config, secrets, t.terros, d.deps)
     expect(d.attempts.posts).toBe(1)
     expect(t.record()).toMatch(new RegExp(`^sent:${T0}:`))
   })
 
-  test('an update that names no previous stage sends nothing', async () => {
+  test.each([
+    ['an edit within the stage', { previousStageId: TRIGGER }],
+    ['an undo or rollback', {}],
+  ])('%s carries no entry time, so it sends nothing and stays quiet', async (_name, state) => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await sendAccount(
-      entering(webhook(TRIGGER), t, { previousStageId: undefined }),
+      entering(webhook(TRIGGER), t, { ...state, stageEnteredAt: undefined }),
       config,
       secrets,
       t.terros,
-      d.deps,
-      'update'
+      d.deps
     )
     expect(d.attempts.posts).toBe(0)
-  })
-
-  test('an add for an earlier entry or with no entry time does not send', async () => {
-    const t = fakeTerros(TRIGGER)
-    const d = fakeDocusign()
-    for (const stageEnteredAt of [new Date(T0 - 5000).toISOString(), undefined]) {
-      const add = entering(webhook(TRIGGER), t, { previousStageId: undefined, stageEnteredAt })
-      await sendAccount(add, config, secrets, t.terros, d.deps, 'add')
-    }
-    expect(d.attempts.posts).toBe(0)
+    expect(t.writes).toEqual([])
+    expect(warn).not.toHaveBeenCalled()
   })
 
   // Intent: a delivery that waited in the queue belongs to an earlier visit; the account's newer entry sends from its
