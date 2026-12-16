@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { AccountId, CalendarEventId, CustomFieldId, CustomFieldMap, SmallAddress } from '@terros-inc/sdk'
 import { toState, toZip } from './address.ts'
 import type { Config } from './config.ts'
@@ -43,6 +44,11 @@ export type Account = {
 export type Ports = {
   readAccount: (id: AccountId) => Promise<Account>
   writeAccountCustomField: (id: AccountId, fieldId: CustomFieldId, value: string) => Promise<void>
+  // Saves `claim` into the field only while it still holds `expected` (null: empty). False when another run changed
+  // it first. Throws when the answer is unknown, which leaves the claim unproven.
+  claimJobLink: (id: AccountId, fieldId: CustomFieldId, expected: string | null, claim: string) => Promise<boolean>
+  // Saves the link only while the field still holds `claim`; a mismatch throws.
+  saveClaimedJobLink: (id: AccountId, fieldId: CustomFieldId, value: string, claim: string) => Promise<void>
   writeEventSourceId: (id: CalendarEventId, sourceId: string) => Promise<void>
   log: (level: 'info' | 'warn' | 'error', message: string) => void
 }
@@ -69,6 +75,9 @@ export type JobLink =
   | { kind: 'job'; jobId: number }
   | { kind: 'otherTenant' }
   | { kind: 'invalid'; value: string }
+  | { kind: 'pending'; value: string }
+
+const CLAIM_PREFIX = 'pending:'
 
 // Links are stored as `tenantId:jobId`. Bare numeric job IDs are legacy account-field links and are read as this
 // tenant's only when allowBare is set; legacy never wrote event.sourceId, so a bare sourceId belongs to something else.
@@ -76,6 +85,7 @@ export function parseJobLink(value: unknown, tenantId: string, allowBare = true)
   if (value === undefined || value === null) return { kind: 'none' }
   const text = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : JSON.stringify(value)
   if (!text) return { kind: 'none' }
+  if (text.startsWith(CLAIM_PREFIX)) return { kind: 'pending', value: text }
   const match = /^(?:(\d+):)?(\d+)$/.exec(text)
   const jobId = Number(match?.[2])
   if (!match || !Number.isSafeInteger(jobId) || jobId <= 0) return { kind: 'invalid', value: text }
@@ -140,11 +150,16 @@ function createBudgetSkip(api: ServiceTitanClient): Skip | undefined {
   }
 }
 
+// Held from just before this run's first ServiceTitan create until the link is saved. Called before every create
+// (customer, job, replacement job); only the first call claims, and a run that loses the claim creates nothing.
+type EnsureClaim = () => Promise<Skip | undefined>
+
 async function findOrCreateCustomer(
   api: ServiceTitanClient,
   account: Account,
   config: Config,
-  ports: Ports
+  ports: Ports,
+  ensureClaim: EnsureClaim
 ): Promise<{ customerId: number; locationId: number } | Skip> {
   const resident = account.resident
   const location = account.location!
@@ -183,6 +198,8 @@ async function findOrCreateCustomer(
   const fields = (id?: number) => (id ? [{ typeId: id, value: account.accountId }] : undefined)
   const budgetSkip = createBudgetSkip(api)
   if (budgetSkip) return budgetSkip
+  const lost = await ensureClaim()
+  if (lost) return lost
   // Not retried: a create that timed out may have succeeded.
   const customer = checkedCreate(
     await api.createCustomer({
@@ -204,13 +221,16 @@ async function createJob(
   event: EventData,
   config: Config,
   technician: Technician,
-  ports: Ports
+  ports: Ports,
+  ensureClaim: EnsureClaim
 ): Promise<{ id: number } | Skip> {
   const businessUnitId =
     (technician.team ? config.teamToBusinessUnitMap[technician.team] : undefined) ?? technician.businessUnitId
   if (!businessUnitId) throw new PermanentError('BusinessUnitId is required to create ServiceTitan job')
   const budgetSkip = createBudgetSkip(api)
   if (budgetSkip) return budgetSkip
+  const lost = await ensureClaim()
+  if (lost) return lost
   // Not retried: a create that timed out may have succeeded.
   const created = checkedCreate(
     await api.createJob({
@@ -255,6 +275,11 @@ export async function sync(
     )
   }
   if (stored.kind === 'otherTenant') return { kind: 'skipped', reason: 'job linked to another ServiceTitan tenant' }
+  if (stored.kind === 'pending') {
+    // Another run holds the claim, or one was left by a create or link save that failed; a person must clear it.
+    ports.log('warn', `SERVICETITAN_PENDING_CLAIM account=${account.accountId} claim=${stored.value}`)
+    return { kind: 'skipped', reason: 'another run holds the ServiceTitan job claim for this account' }
+  }
   if (stored.kind === 'job') linked = stored.jobId
   else {
     // An empty field may be hidden from or inactive for this token; the event keeps its own copy of the link. Only
@@ -275,9 +300,27 @@ export async function sync(
   if (!technician) return { kind: 'skipped', reason: 'no matching technician' }
 
   const changes: string[] = []
+  let claim: string | undefined
+  const ensureClaim: EnsureClaim = async () => {
+    if (claim) return
+    const raw = account.customFields?.[config.serviceTitanJobId]
+    const token = `${CLAIM_PREFIX}${new Date().toISOString()}/${randomUUID()}`
+    const won = await ports.claimJobLink(
+      account.accountId,
+      config.serviceTitanJobId,
+      raw === undefined || raw === null ? null : String(raw),
+      token
+    )
+    if (!won) return { skip: 'another run claimed the ServiceTitan job for this account first' }
+    claim = token
+  }
   const link = async (jobId: number) => {
     const value = formatJobLink(tenantId, jobId)
-    if (account.customFields?.[config.serviceTitanJobId] !== value) {
+    if (claim) {
+      await ports.saveClaimedJobLink(account.accountId, config.serviceTitanJobId, value, claim)
+      claim = undefined
+      changes.push('account custom field')
+    } else if (account.customFields?.[config.serviceTitanJobId] !== value) {
       await ports.writeAccountCustomField(account.accountId, config.serviceTitanJobId, value)
       changes.push('account custom field')
     }
@@ -287,61 +330,71 @@ export async function sync(
     }
   }
 
-  if (linked !== undefined) {
-    const job = checked(await api.getJob(linked))
-    let active: { technicianId: number } | undefined
-    if (job.lastAppointmentId) {
-      const assignments = await api.searchAppointmentAssignments([job.lastAppointmentId])
-      // As in legacy, a failed lookup skips only the reassignment check; the job and appointment still update.
-      if (assignments.ok) active = assignments.value.data.find((assignment) => assignment.active)
-      else ports.log('warn', `ServiceTitan reassignment check skipped for job ${job.id}: ${assignments.message}`)
-    }
-    if (active && active.technicianId !== technician.id) {
-      // Link the replacement before cancelling, so no later run creates another replacement.
-      const created = await createJob(api, job, event, config, technician, ports)
-      if ('skip' in created) return { kind: 'skipped', reason: created.skip }
-      await link(created.id)
-      const cancel = await api.cancelJob(job.id, {
-        reasonId: config.cancelReasonId,
-        memo: 'Closer reassigned via automation',
-      })
-      if (!cancel.ok) {
-        // Nothing retries this: the links already point at the replacement. The marker is fixed so it can be
-        // searched and alerted on; the old job must be cancelled by hand.
-        ports.log(
-          'error',
-          `SERVICETITAN_ABANDONED_CANCEL tenant=${tenantId} oldJob=${job.id} newJob=${created.id}: ${cancel.message}`
-        )
+  const work = async (): Promise<Outcome> => {
+    if (linked !== undefined) {
+      const job = checked(await api.getJob(linked))
+      let active: { technicianId: number } | undefined
+      if (job.lastAppointmentId) {
+        const assignments = await api.searchAppointmentAssignments([job.lastAppointmentId])
+        // As in legacy, a failed lookup skips only the reassignment check; the job and appointment still update.
+        if (assignments.ok) active = assignments.value.data.find((assignment) => assignment.active)
+        else ports.log('warn', `ServiceTitan reassignment check skipped for job ${job.id}: ${assignments.message}`)
       }
-      return { kind: 'reassigned', oldJobId: job.id, jobId: created.id, oldJobCancelled: cancel.ok }
-    }
-    if (shouldUpdateJob(job, event, config)) {
-      checked(
-        await api.updateJob(job.id, {
-          campaignId: determineCampaignId(event.owner!.closerStatus, config),
-          customFields: jobFields(event, config),
+      if (active && active.technicianId !== technician.id) {
+        // Link the replacement before cancelling, so no later run creates another replacement.
+        const created = await createJob(api, job, event, config, technician, ports, ensureClaim)
+        if ('skip' in created) return { kind: 'skipped', reason: created.skip }
+        await link(created.id)
+        const cancel = await api.cancelJob(job.id, {
+          reasonId: config.cancelReasonId,
+          memo: 'Closer reassigned via automation',
         })
-      )
-      changes.push('job')
-    }
-    if (job.lastAppointmentId) {
-      const appointment = checked(await api.getAppointment(job.lastAppointmentId))
-      const desired = times(event)
-      if (
-        Date.parse(appointment.start) !== Date.parse(desired.start) ||
-        Date.parse(appointment.end) !== Date.parse(desired.end)
-      ) {
-        checked(await api.updateAppointment(appointment.id, desired))
-        changes.push('appointment')
+        if (!cancel.ok) {
+          // Nothing retries this: the links already point at the replacement. The marker is fixed so it can be
+          // searched and alerted on; the old job must be cancelled by hand.
+          ports.log(
+            'error',
+            `SERVICETITAN_ABANDONED_CANCEL tenant=${tenantId} oldJob=${job.id} newJob=${created.id}: ${cancel.message}`
+          )
+        }
+        return { kind: 'reassigned', oldJobId: job.id, jobId: created.id, oldJobCancelled: cancel.ok }
       }
+      if (shouldUpdateJob(job, event, config)) {
+        checked(
+          await api.updateJob(job.id, {
+            campaignId: determineCampaignId(event.owner!.closerStatus, config),
+            customFields: jobFields(event, config),
+          })
+        )
+        changes.push('job')
+      }
+      if (job.lastAppointmentId) {
+        const appointment = checked(await api.getAppointment(job.lastAppointmentId))
+        const desired = times(event)
+        if (
+          Date.parse(appointment.start) !== Date.parse(desired.start) ||
+          Date.parse(appointment.end) !== Date.parse(desired.end)
+        ) {
+          checked(await api.updateAppointment(appointment.id, desired))
+          changes.push('appointment')
+        }
+      }
+      await link(job.id)
+      return changes.length ? { kind: 'updated', changes } : { kind: 'unchanged' }
     }
-    await link(job.id)
-    return changes.length ? { kind: 'updated', changes } : { kind: 'unchanged' }
+    const customer = await findOrCreateCustomer(api, account, config, ports, ensureClaim)
+    if ('skip' in customer) return { kind: 'skipped', reason: customer.skip }
+    const created = await createJob(api, customer, event, config, technician, ports, ensureClaim)
+    if ('skip' in created) return { kind: 'skipped', reason: created.skip }
+    await link(created.id)
+    return { kind: 'created', jobId: created.id }
   }
-  const customer = await findOrCreateCustomer(api, account, config, ports)
-  if ('skip' in customer) return { kind: 'skipped', reason: customer.skip }
-  const created = await createJob(api, customer, event, config, technician, ports)
-  if ('skip' in created) return { kind: 'skipped', reason: created.skip }
-  await link(created.id)
-  return { kind: 'created', jobId: created.id }
+  try {
+    return await work()
+  } catch (error) {
+    // The claim stays: the create may have succeeded, and a second job is worse than none. The marker is fixed so it
+    // can be searched and alerted on; later runs for the account log SERVICETITAN_PENDING_CLAIM until it is cleared.
+    if (claim) ports.log('error', `SERVICETITAN_CLAIM_HELD account=${account.accountId} claim=${claim}`)
+    throw error
+  }
 }

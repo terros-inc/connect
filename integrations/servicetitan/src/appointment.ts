@@ -4,6 +4,8 @@ import { PermanentError } from './errors.ts'
 import { ServiceTitanClient } from './servicetitan.ts'
 import { skipReason, sync, type CalendarEventWebhook, type Outcome } from './sync.ts'
 
+const isConflict = (error: unknown) => error instanceof Error && 'code' in error && error.code === 'Conflict'
+
 const log = (level: 'info' | 'warn' | 'error', message: string): void => console[level](message)
 
 export const handler = wrapConnectHandler<CalendarEventWebhook, void, RawConfig>(async (input, client) => {
@@ -22,6 +24,25 @@ export const handler = wrapConnectHandler<CalendarEventWebhook, void, RawConfig>
       writeAccountCustomField: async (accountId, fieldId, value) => {
         // A patch changes only this key, so fields the token cannot view or another writer just set are kept.
         await client.account.update({ account: { accountId, customFieldsPatch: { [fieldId]: value } } })
+      },
+      claimJobLink: async (accountId, fieldId, expected, claim) => {
+        try {
+          await client.account.update({
+            account: { accountId, customFieldsPatch: { [fieldId]: claim } },
+            onlyIfCustomField: { fieldId, value: expected },
+          })
+          return true
+        } catch (error) {
+          // Any other failure leaves the claim unproven, so it propagates and nothing is created.
+          if (isConflict(error)) return false
+          throw error
+        }
+      },
+      saveClaimedJobLink: async (accountId, fieldId, value, claim) => {
+        await client.account.update({
+          account: { accountId, customFieldsPatch: { [fieldId]: value } },
+          onlyIfCustomField: { fieldId, value: claim },
+        })
       },
       writeEventSourceId: async (eventId, sourceId) => {
         await client.calendar.event.update({ event: { eventId, sourceId } })

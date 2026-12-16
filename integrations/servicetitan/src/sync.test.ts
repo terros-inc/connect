@@ -60,6 +60,19 @@ function fixture(options: { budgetMs?: number } = {}) {
       order.push(`account@${fake.calls.length}`)
       account.customFields = { ...account.customFields, [fieldId]: value }
     },
+    // Enforces the conditional save the real account update will offer: it applies only while the field still holds
+    // the expected value (null: empty), otherwise it reports a lost claim.
+    claimJobLink: async (_id, fieldId, expected, claim) => {
+      if ((account.customFields?.[fieldId] ?? null) !== expected) return false
+      account.customFields = { ...account.customFields, [fieldId]: claim }
+      return true
+    },
+    saveClaimedJobLink: async (_id, fieldId, value, claim) => {
+      if (account.customFields?.[fieldId] !== claim) throw new Error('Conflict: the claim was lost')
+      writes.push({ [fieldId]: value })
+      order.push(`account@${fake.calls.length}`)
+      account.customFields = { ...account.customFields, [fieldId]: value }
+    },
     writeEventSourceId: async (_id, value) => {
       writes.push(value)
       event.sourceId = value
@@ -520,9 +533,62 @@ it('does not start a replacement job create with too little budget left', async 
 
 it('logs the created job ID before saving the link', async () => {
   const f = fixture()
-  f.ports.writeAccountCustomField = async () => {
+  f.ports.saveClaimedJobLink = async () => {
     throw new Error('example account write failure')
   }
   await expect(f.run()).rejects.toThrow('example account write failure')
   expect(f.logs).toContain(`info: ServiceTitan job created: ${f.jobs()[0]!.id}`)
+})
+
+it('keeps the claim and logs a searchable marker when the link save fails, so no second job follows', async () => {
+  const f = fixture()
+  f.ports.saveClaimedJobLink = async () => {
+    throw new Error('example account write failure')
+  }
+  await expect(f.run()).rejects.toThrow()
+  expect(
+    f.logs.some((line) => line.startsWith('error: SERVICETITAN_CLAIM_HELD account=Account.example claim=pending:'))
+  ).toBe(true)
+  const held = String(f.account.customFields!['CF.servicetitanjob'])
+  expect(held).toMatch(/^pending:/)
+  expect(await f.run()).toMatchObject({
+    kind: 'skipped',
+    reason: expect.stringContaining('holds the ServiceTitan job claim'),
+  })
+  expect(f.logs.some((line) => line.includes(`SERVICETITAN_PENDING_CLAIM account=Account.example claim=${held}`))).toBe(
+    true
+  )
+  expect(f.jobs()).toHaveLength(1)
+})
+
+it('creates nothing when another run already took the claim', async () => {
+  const f = fixture()
+  f.ports.claimJobLink = async () => false
+  expect(await f.run()).toMatchObject({ kind: 'skipped', reason: expect.stringContaining('claimed') })
+  expect(f.stWrites()).toEqual([])
+})
+
+it('creates nothing when the claim answer is unknown', async () => {
+  const f = fixture()
+  f.ports.claimJobLink = async () => {
+    throw new Error('example network failure')
+  }
+  await expect(f.run()).rejects.toThrow('example network failure')
+  expect(f.stWrites()).toEqual([])
+})
+
+it('claims against the old link before a replacement job, and links only while the claim holds', async () => {
+  const f = fixture()
+  await f.run()
+  const oldLink = f.link(f.jobs()[0]!.id)
+  f.fake.technicians.push({ id: 2001, name: 'Example Replacement', businessUnitId: 3002 })
+  f.event.attendee!.clientUserId = '2001'
+  const claims: (string | null)[] = []
+  const claim = f.ports.claimJobLink
+  f.ports.claimJobLink = async (id, field, expected, token) => {
+    claims.push(expected)
+    return claim(id, field, expected, token)
+  }
+  expect(await f.run()).toMatchObject({ kind: 'reassigned' })
+  expect(claims).toEqual([oldLink])
 })

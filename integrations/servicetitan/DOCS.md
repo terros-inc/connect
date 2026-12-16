@@ -49,6 +49,6 @@ Set at least one campaign that applies to every appointment owner: Needs Help ow
 
 - Only the first customer search result, first technician match, first location and first active assignment are used.
 - Without `customFieldCustomerId`, the app cannot find an existing ServiceTitan customer and creates a new one for each newly linked account.
-- In rare cases (two updates for the same new appointment at once, or a failure right after a job is created) a duplicate job can be created. The created job ID is always written to the run log.
+- Before creating anything, the app claims the job-link field by writing `pending:...` into it, so two updates for the same new appointment at once create one job. If a create's answer is lost or the link cannot be saved, the claim stays and no second job is created; the account is not synced again until someone clears it. Find the job in ServiceTitan and set the field to `tenantId:jobId`, or empty the field if there is none. The run log carries `SERVICETITAN_CLAIM_HELD` and, on later events, `SERVICETITAN_PENDING_CLAIM`; the created job ID is always logged.
 - If cancelling the old job after a closer change fails, the run log records an error starting with `SERVICETITAN_ABANDONED_CANCEL`, and the old job must be cancelled by hand in ServiceTitan.
 - Missing or invalid settings or secrets, or an account without an address, fail the run with an error in the run log.
