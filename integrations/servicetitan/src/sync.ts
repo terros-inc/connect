@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { AccountId, CalendarEventId, CustomFieldId, CustomFieldMap, SmallAddress } from '@terros-inc/sdk'
 import { toState, toZip } from './address.ts'
 import type { Config } from './config.ts'
-import { CreateRejectedError, PermanentError } from './errors.ts'
+import { CreateRejectedError, CreateUnknownError, PermanentError } from './errors.ts'
 import {
   CREATE_RESERVE_MS,
   type Contact,
@@ -149,9 +149,15 @@ function checked<T>(result: Result<T>): T {
 function checkedCreate<T>(result: Result<T>): T {
   if (!result.ok) {
     if (result.rejected) throw new CreateRejectedError(`${result.message}; nothing was created`)
-    throw new PermanentError(`${result.message}; not retried because the create may have succeeded`)
+    throw new CreateUnknownError(`${result.message}; not retried because the create may have succeeded`)
   }
   return result.value
+}
+function resolveBusinessUnitId(technician: Technician, config: Config): number {
+  const businessUnitId =
+    (technician.team ? config.teamToBusinessUnitMap[technician.team] : undefined) ?? technician.businessUnitId
+  if (!businessUnitId) throw new PermanentError('BusinessUnitId is required to create ServiceTitan job')
+  return businessUnitId
 }
 type Skip = { skip: string }
 function createBudgetSkip(api: ServiceTitanClient): Skip | undefined {
@@ -235,9 +241,7 @@ async function createJob(
   ports: Ports,
   ensureClaim: EnsureClaim
 ): Promise<{ id: number } | Skip> {
-  const businessUnitId =
-    (technician.team ? config.teamToBusinessUnitMap[technician.team] : undefined) ?? technician.businessUnitId
-  if (!businessUnitId) throw new PermanentError('BusinessUnitId is required to create ServiceTitan job')
+  const businessUnitId = resolveBusinessUnitId(technician, config)
   const campaignId = determineCampaignId(event.owner!.closerStatus, config)
   const budgetSkip = createBudgetSkip(api)
   if (budgetSkip) return budgetSkip
@@ -314,6 +318,8 @@ export async function sync(
   const changes: string[] = []
   let claim: string | undefined
   let restore: string | null = null
+  // True from a job create's success until its link is saved: the job exists, so the claim must stay until linked.
+  let jobUnlinked = false
   const ensureClaim: EnsureClaim = async () => {
     if (claim) return
     const raw = account.customFields?.[config.serviceTitanJobId]
@@ -353,6 +359,7 @@ export async function sync(
         // Link the replacement before cancelling, so no later run creates another replacement.
         const created = await createJob(api, job, event, config, technician, ports, ensureClaim)
         if ('skip' in created) return { kind: 'skipped', reason: created.skip }
+        jobUnlinked = true
         await link(created.id)
         const cancel = await api.cancelJob(job.id, {
           reasonId: config.cancelReasonId,
@@ -391,12 +398,15 @@ export async function sync(
       await link(job.id)
       return changes.length ? { kind: 'updated', changes } : { kind: 'unchanged' }
     }
-    // Resolved before the customer create so a missing campaign never leaves a claim or an orphan customer behind.
+    // Resolved before the customer create so a missing campaign or business unit never leaves a claim or an orphan
+    // customer behind.
     determineCampaignId(event.owner!.closerStatus, config)
+    resolveBusinessUnitId(technician, config)
     const customer = await findOrCreateCustomer(api, account, config, ports, ensureClaim)
     if ('skip' in customer) return { kind: 'skipped', reason: customer.skip }
     const created = await createJob(api, customer, event, config, technician, ports, ensureClaim)
     if ('skip' in created) return { kind: 'skipped', reason: created.skip }
+    jobUnlinked = true
     await link(created.id)
     return { kind: 'created', jobId: created.id }
   }
@@ -421,7 +431,7 @@ export async function sync(
   } catch (error) {
     // The marker is fixed so it can be searched and alerted on; later runs for the account log
     // SERVICETITAN_PENDING_CLAIM until the claim is cleared.
-    if (claim && !(error instanceof CreateRejectedError && (await release()))) {
+    if (claim && (jobUnlinked || error instanceof CreateUnknownError || !(await release()))) {
       ports.log('error', `SERVICETITAN_CLAIM_HELD account=${account.accountId} claim=${claim}`)
     }
     throw error

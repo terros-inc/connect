@@ -9,3 +9,8 @@ export class PermanentError extends Error {
 export class CreateRejectedError extends PermanentError {
   override name = 'CreateRejectedError'
 }
+
+// A create whose answer is unknown (timeout, 5xx, invalid response): the record may exist, so its claim must stay.
+export class CreateUnknownError extends PermanentError {
+  override name = 'CreateUnknownError'
+}

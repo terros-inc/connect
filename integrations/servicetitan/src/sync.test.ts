@@ -638,3 +638,32 @@ it('gives the claim back when the budget is too low for the job create after the
   expect(f.fake.customers).toHaveLength(1)
   expect(f.account.customFields!['CF.servicetitanjob']).toBeUndefined()
 })
+
+it('claims nothing and creates no customer when the technician has no business unit', async () => {
+  const f = fixture()
+  delete f.fake.technicians[0]!.businessUnitId
+  delete f.fake.technicians[0]!.team
+  await expect(f.run()).rejects.toThrow('BusinessUnitId is required')
+  expect(f.account.customFields!['CF.servicetitanjob']).toBeUndefined()
+  expect(f.stWrites()).toEqual([])
+})
+
+it('gives the claim back when the new customer location stays unreadable, so the next edit finds the customer', async () => {
+  vi.useFakeTimers()
+  try {
+    const f = fixture()
+    f.fake.replies.set(
+      'GET /crm/v2/tenant/1000/locations',
+      Array.from({ length: 6 }, () => ({ status: 503 }))
+    )
+    const pending = f.run().catch((error: unknown) => error)
+    await vi.runAllTimersAsync()
+    expect(await pending).toBeInstanceOf(Error)
+    expect(f.fake.customers).toHaveLength(1)
+    expect(f.fake.jobs.size).toBe(0)
+    expect(f.account.customFields!['CF.servicetitanjob']).toBeUndefined()
+    expect(f.logs.some((line) => line.includes('SERVICETITAN_CLAIM_HELD'))).toBe(false)
+  } finally {
+    vi.useRealTimers()
+  }
+})
