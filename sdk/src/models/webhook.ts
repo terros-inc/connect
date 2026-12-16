@@ -60,6 +60,7 @@ export type AccountWebhookWorkflowState = {
   previousStageId?: WorkflowStageId
   /**
    * Present means this save entered `stageId` at this ISO time, with milliseconds: a first stage, a move or a re-entry.
+   * Also present when a save replaces the history and that changes the stage with a fresh entry.
    * Absent on an edit within the stage, an undo or rollback, and any save that wrote no new entry, including a move
    * dated more than a minute before the save (an integration sync, an upsert with lastActionDate).
    */
