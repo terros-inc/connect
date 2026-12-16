@@ -237,6 +237,34 @@ describe('send once', () => {
     }
   })
 
+  test.each([
+    { lookup: 'found', sends: 1, record: /^sent:1:env-first$/, rejects: false },
+    { lookup: 'empty', sends: 0, record: /^sending:/, rejects: true },
+    { lookup: 'error', sends: 0, record: /^sending:/, rejects: true },
+  ] as const)(
+    'a reused transaction ID counts as sent only when Docusign lookup finds the envelope (lookup $lookup)',
+    async ({ lookup, record, rejects }) => {
+      const t = fakeTerros(TRIGGER)
+      const seen: string[] = []
+      const deps: DocusignDeps = {
+        sleep: async () => {},
+        fetch: (async (url: string, init: RequestInit) => {
+          if (String(url).endsWith('/oauth/token')) return Response.json({ access_token: 'token-example' })
+          seen.push(`${init.method ?? 'GET'} ${new URL(String(url)).search}`)
+          if (init.method === 'POST') return new Response('{"errorCode":"TRANSACTION_ID_IN_USE"}', { status: 400 })
+          if (lookup === 'error') return new Response('{}', { status: 500 })
+          const envelopes = lookup === 'found' ? [{ envelopeId: 'env-first', status: 'sent' }] : []
+          return Response.json({ envelopes })
+        }) as typeof fetch,
+      }
+      const result = sendAccount(webhook(TRIGGER), config, secrets, t.terros, deps)
+      if (rejects) await expect(result).rejects.toBeInstanceOf(PermanentError)
+      else await expect(result).resolves.toEqual({ envelopeId: 'env-first', status: 'sent' })
+      expect(t.record()).toMatch(record)
+      expect(seen[1]).toContain(`transaction_ids=${encodeURIComponent(`${accountId}:1`)}`)
+    }
+  )
+
   test('a refused envelope is recorded as failed and sent again only after leaving and re-entering the stage', async () => {
     const t = fakeTerros(TRIGGER)
     const refused = fakeDocusign(400)

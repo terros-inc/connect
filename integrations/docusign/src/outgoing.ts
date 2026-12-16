@@ -169,11 +169,26 @@ export async function sendAccount(
     } else {
       const text = await envRes.text().catch(() => '')
       console.log(`Docusign envelope create failed: ${envRes.status} ${envRes.statusText} ${text}`)
-      // A 4xx (other than a timeout) is Docusign saying it created nothing; a 5xx may have created it anyway.
-      outcome =
-        envRes.status >= 400 && envRes.status < 500 && envRes.status !== 408
-          ? { refused: `${envRes.status} ${envRes.statusText}` }
-          : { uncertain: `Docusign answered ${envRes.status} ${envRes.statusText}` }
+      const reason = `${envRes.status} ${envRes.statusText}`
+      if (envRes.status >= 400 && envRes.status < 500 && envRes.status !== 408) {
+        // Docusign's reference does not say what a reused transactionId answers. An error that names one may mean a
+        // parallel delivery already created this attempt's envelope, which counts as sent only if Docusign's own
+        // lookup finds it; nothing else is known, so the attempt stays uncertain.
+        if (/transaction/i.test(text)) {
+          const found = await findEnvelope(deps, dsBaseUri, dsAccountId, access_token, attempt)
+          outcome = found
+            ? { envelope: found }
+            : {
+                uncertain: `Docusign answered ${reason} naming the transaction ID, and its lookup did not confirm an envelope`,
+              }
+        } else {
+          // A 4xx other than a timeout is Docusign saying it created nothing.
+          outcome = { refused: reason }
+        }
+      } else {
+        // A 5xx may have created it anyway.
+        outcome = { uncertain: `Docusign answered ${reason}` }
+      }
     }
   } catch (error) {
     outcome = { uncertain: error instanceof Error ? error.message : String(error) }
@@ -216,6 +231,29 @@ export async function sendAccount(
     deps.sleep
   )
   return envelope
+}
+
+async function findEnvelope(
+  deps: DocusignDeps,
+  baseUri: string,
+  dsAccountId: string,
+  accessToken: string,
+  transactionId: string
+): Promise<EnvelopeResult | undefined> {
+  try {
+    const fromDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+    const query = new URLSearchParams({ from_date: fromDate, transaction_ids: transactionId })
+    const res = await deps.fetch(
+      `${baseUri.replace(/\/+$/, '')}/restapi/v2.1/accounts/${dsAccountId}/envelopes?${query}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    )
+    if (!res.ok) return undefined
+    const { envelopes } = (await res.json()) as { envelopes?: { envelopeId?: string; status?: string }[] }
+    const found = envelopes?.find((envelope) => envelope.envelopeId)
+    return found?.envelopeId ? { envelopeId: found.envelopeId, status: String(found.status) } : undefined
+  } catch {
+    return undefined
+  }
 }
 
 function resolveField(account: AccountWebhookData, ref: string): string | undefined {
