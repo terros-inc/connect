@@ -436,7 +436,7 @@ describe('send once', () => {
   // each stamp a later updatedAt that must not reach the tab; the delivery's text wins over the stored account's.
   test('audit times come from the triggering delivery, not the stored account or the reservation', async () => {
     const t = fakeTerros(TRIGGER)
-    t.stored.createdAt = Date.UTC(2026, 11, 1, 0, 0, 0)
+    t.stored.createdAt = Date.UTC(2026, 11, 2, 0, 0, 0)
     t.stored.updatedAt = Date.UTC(2026, 11, 15, 20, 0, 0)
     const d = fakeDocusign()
     const delivery = {
