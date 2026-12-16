@@ -60,9 +60,20 @@ function fakeTerros(stageId: string, record?: string) {
           await Promise.resolve()
           return { type: 'success', account: structuredClone(stored) }
         },
-        update: async (input: { account: { customFieldsPatch: Record<string, string | null> } }) => {
+        update: async (input: {
+          account: { customFieldsPatch: Record<string, string | null> }
+          onlyIfCustomField?: { fieldId: string; value?: string | null }
+        }) => {
           await Promise.resolve()
           writes.push(input)
+          // The API's conditional save: it applies only while the stored field equals the expected value exactly,
+          // an omitted or null expectation meaning empty, and otherwise fails with Conflict.
+          const condition = input.onlyIfCustomField
+          if (condition && (stored.customFields[condition.fieldId] ?? null) !== (condition.value ?? null)) {
+            throw Object.assign(new Error('Conflict: The account custom field does not hold the expected value'), {
+              code: 'Conflict',
+            })
+          }
           for (const [key, value] of Object.entries(input.account.customFieldsPatch)) {
             if (value === null) delete stored.customFields[key]
             else stored.customFields[key] = value
@@ -387,6 +398,59 @@ describe('send once', () => {
       expect((error as Error).message).toMatch(/only if the field still reads sending:/)
       await run(webhook(TRIGGER), t, d)
       expect(d.attempts.posts).toBe(1)
+    }
+  )
+
+  test('two deliveries that read the same empty field send exactly one envelope, and the loser never calls Docusign', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    // Both deliveries read the empty field before either saves: the first save to arrive waits for the second.
+    const api = t.terros as unknown as { account: { update: (input: never) => Promise<unknown> } }
+    const update = api.account.update
+    let arrived = 0
+    let release!: () => void
+    const both = new Promise<void>((resolve) => (release = resolve))
+    api.account.update = async (input: never) => {
+      if ((input as { onlyIfCustomField?: unknown }).onlyIfCustomField && ++arrived <= 2) {
+        if (arrived === 2) release()
+        await both
+      }
+      return update(input)
+    }
+    await Promise.all([run(webhook(TRIGGER), t, d), run(webhook(TRIGGER), t, d)])
+    expect(arrived).toBeGreaterThanOrEqual(2)
+    expect(d.attempts.posts).toBe(1)
+    expect(t.record()).toBe('sent:1:env-1')
+  })
+
+  test('the claim and the settle save only while the field holds what they read', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    await run(webhook(TRIGGER), t, d)
+    const conditions = (t.writes as { onlyIfCustomField?: { fieldId: string; value?: string } }[]).map(
+      (w) => w.onlyIfCustomField
+    )
+    expect(conditions).toEqual([{ fieldId: FIELD }, { fieldId: FIELD, value: expect.stringMatching(/^sending:1:/) }])
+  })
+
+  test.each([
+    { name: 'the save landed', landed: true, sends: 1 },
+    { name: 'the save did not land', landed: false, sends: 0 },
+  ])(
+    'an unknown answer to the claim save is not a claim until the field holds the own token ($name)',
+    async ({ landed, sends }) => {
+      const t = fakeTerros(TRIGGER)
+      const d = fakeDocusign()
+      const api = t.terros as unknown as { account: { update: (input: never) => Promise<unknown> } }
+      const update = api.account.update
+      api.account.update = async (input: never) => {
+        if (landed) await update(input)
+        throw new Error('socket hang up')
+      }
+      const result = run(webhook(TRIGGER), t, d)
+      if (landed) await result
+      else await expect(result).rejects.toThrow('socket hang up')
+      expect(d.attempts.posts).toBe(sends)
     }
   )
 
