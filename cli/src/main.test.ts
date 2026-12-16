@@ -61,13 +61,13 @@ const refreshedSchema = (...paths: string[]): typeof loadEndpointsAfterRefresh =
     endpoints: parseEndpoints(spec(...paths)),
     schemaStatus: 'available',
   })
-const schemaWithParameter = (path: string, parameter: string, property: object = { type: 'string' }): string => {
+const schemaWithParameters = (path: string, properties: Record<string, object>, required: string[] = []): string => {
   const document = JSON.parse(spec(path))
-  document.paths[path].post.requestBody.content['application/json'].schema.properties = {
-    [parameter]: property,
-  }
+  document.paths[path].post.requestBody.content['application/json'].schema = { type: 'object', properties, required }
   return JSON.stringify(document)
 }
+const schemaWithParameter = (path: string, parameter: string, property: object = { type: 'string' }): string =>
+  schemaWithParameters(path, { [parameter]: property })
 const login = vi.mocked(authCommands.login.run)
 const call = vi.fn()
 let log: ReturnType<typeof vi.spyOn>
@@ -279,24 +279,6 @@ describe('api call', () => {
 })
 
 describe('an endpoint command', () => {
-  it('reports a locally rejected flag value as validation instead of an internal failure', async () => {
-    const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    vi.mocked(loadEndpoints).mockResolvedValue(
-      parseEndpoints(schemaWithParameter('/account/list', 'size', { type: 'number' }))
-    )
-
-    await runCli(['account', 'list', '--size', 'many'])
-
-    expect(JSON.parse(String(stderr.mock.calls[0]?.[0]))).toEqual({
-      type: 'error',
-      code: 'validation',
-      message: 'Parameter --size expects a number',
-    })
-    expect(process.exitCode).toBe(3)
-    expect(call).not.toHaveBeenCalled()
-    stderr.mockRestore()
-  })
-
   it.each([
     ['InvalidRequest', 'stageIds contains an unknown stage', 'validation', 3],
     ['NotFound', 'Company not found', 'not_found', 4],
@@ -315,6 +297,92 @@ describe('an endpoint command', () => {
       message: code === 'forbidden' ? `Not permitted for this user: ${message}` : message,
     })
     expect(process.exitCode).toBe(exitCode)
+    stderr.mockRestore()
+  })
+
+  it('turns permission-filter metadata into a forbidden error instead of incomplete success data', async () => {
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    schema('/account/list')
+    call.mockResolvedValue({ type: 'success', accounts: [], total: 0, filteredByPermission: true })
+
+    await main(['account', 'list'])
+
+    expect(JSON.parse(String(stderr.mock.calls[0]?.[0]))).toEqual({
+      type: 'error',
+      code: 'forbidden',
+      message:
+        'Not permitted for this user: Results were filtered because this user is not permitted to view all matching records.',
+    })
+    expect(process.exitCode).toBe(5)
+    expect(log).not.toHaveBeenCalled()
+    stderr.mockRestore()
+  })
+
+  it.each([
+    {
+      name: 'user list with an unknown company',
+      path: '/user/list',
+      args: ['user', 'list', '--companyId', 'C.example'],
+      properties: { companyId: { type: 'string' } },
+      apiCode: 'NotFound',
+      message: 'Company not found',
+      cliCode: 'not_found',
+      exitCode: 4,
+    },
+    {
+      name: 'report kpi with an invalid date',
+      path: '/report/kpi',
+      args: ['report', 'kpi', '--version', '2', '--filter.startDate', '09/01/2026'],
+      properties: {
+        version: { type: 'number' },
+        filter: { type: 'object', properties: { startDate: { type: 'string' } } },
+      },
+      apiCode: 'InvalidRequest',
+      message: 'filter.startDate must be an ISO 8601 date or UTC epoch number',
+      cliCode: 'validation',
+      exitCode: 3,
+    },
+    {
+      name: 'team get with an unknown team',
+      path: '/team/get',
+      args: ['team', 'get', '--teamId', 'Team.example'],
+      properties: { teamId: { type: 'string' } },
+      apiCode: 'NotFound',
+      message: 'Team not found',
+      cliCode: 'not_found',
+      exitCode: 4,
+    },
+  ])('reports the API signal for $name', async ({ path, args, properties, apiCode, message, cliCode, exitCode }) => {
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.mocked(loadEndpoints).mockResolvedValue(parseEndpoints(schemaWithParameters(path, properties)))
+    call.mockRejectedValue(new TerrosApiError({ type: 'error', error: apiCode, message }))
+
+    await runCli(args)
+
+    expect(JSON.parse(String(stderr.mock.calls[0]?.[0]))).toEqual({
+      type: 'error',
+      code: cliCode,
+      message,
+    })
+    expect(process.exitCode).toBe(exitCode)
+    expect(log).not.toHaveBeenCalled()
+    stderr.mockRestore()
+  })
+
+  it.each([
+    { args: ['event', 'get'], message: 'Missing required parameter(s): --eventId' },
+    { args: ['event', 'get', '--eventId', 'not-a-number'], message: 'Parameter --eventId expects a number' },
+  ])('reports malformed endpoint flags as usage errors: $message', async ({ args, message }) => {
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.mocked(loadEndpoints).mockResolvedValue(
+      parseEndpoints(schemaWithParameters('/event/get', { eventId: { type: 'number' } }, ['eventId']))
+    )
+
+    await runCli(args)
+
+    expect(JSON.parse(String(stderr.mock.calls[0]?.[0]))).toEqual({ type: 'error', code: 'usage', message })
+    expect(process.exitCode).toBe(2)
+    expect(call).not.toHaveBeenCalled()
     stderr.mockRestore()
   })
 
@@ -1046,19 +1114,26 @@ it('reports that an endpoint is absent after a successful schema refresh', async
   expect(process.exitCode).toBe(2)
 })
 
-it('reports a staff command hidden while impersonating as forbidden, not unknown', async () => {
+it.each([
+  {
+    words: ['company', 'list'],
+    visiblePaths: ['/company/update'],
+    staffPaths: ['/company/list', '/company/update'],
+  },
+  { words: ['feature'], visiblePaths: ['/company/update'], staffPaths: ['/feature/list', '/company/update'] },
+])('reports a staff command hidden while impersonating as forbidden, not unknown: $words', async (testCase) => {
   const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   vi.stubEnv('TERROS_IMPERSONATE', 'U.example')
-  schema('/company/update')
-  refreshedSchema('/company/update')
-  vi.mocked(loadStaffEndpoints).mockResolvedValue(parseEndpoints(spec('/company/list', '/company/update')))
+  schema(...testCase.visiblePaths)
+  refreshedSchema(...testCase.visiblePaths)
+  vi.mocked(loadStaffEndpoints).mockResolvedValue(parseEndpoints(spec(...testCase.staffPaths)))
 
-  await main(['company', 'list'])
+  await main(testCase.words)
 
   expect(JSON.parse(String(stderr.mock.calls[0]?.[0]))).toEqual({
     type: 'error',
     code: 'forbidden',
-    message: 'Command `terros company list` is not permitted for this user.',
+    message: `Command \`terros ${testCase.words.join(' ')}\` is not permitted for this user.`,
   })
   expect(process.exitCode).toBe(5)
   expect(log).not.toHaveBeenCalled()

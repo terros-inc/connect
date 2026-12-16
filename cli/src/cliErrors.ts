@@ -1,10 +1,11 @@
 import { TerrosApiError } from '@terros-inc/connect-common'
 import { reportError } from './reportError'
 
-export type CliErrorCode = 'validation' | 'not_found' | 'forbidden' | 'api_error' | 'internal_error'
+export type CliErrorCode = 'usage' | 'validation' | 'not_found' | 'forbidden' | 'api_error' | 'internal_error'
 
 const EXIT_CODES: Record<CliErrorCode, number> = {
   internal_error: 1,
+  usage: 2,
   validation: 3,
   not_found: 4,
   forbidden: 5,
@@ -53,6 +54,12 @@ export function reportValidationError(error: unknown): void {
   process.exitCode = EXIT_CODES.validation
 }
 
+export function reportUsageError(error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error)
+  reportError({ type: 'error', code: 'usage', message })
+  process.exitCode = EXIT_CODES.usage
+}
+
 export function reportDomainError(code: Extract<CliErrorCode, 'forbidden'>, message: string): void {
   reportError({ type: 'error', code, message })
   process.exitCode = EXIT_CODES[code]
@@ -72,6 +79,7 @@ function httpStatus(error: unknown): number | undefined {
 }
 
 function fallbackMessage(code: CliErrorCode): string {
+  if (code === 'usage') return 'The command input is invalid.'
   if (code === 'validation') return 'The request is invalid.'
   if (code === 'not_found') return 'The requested resource was not found.'
   if (code === 'forbidden') return 'The operation is not allowed.'

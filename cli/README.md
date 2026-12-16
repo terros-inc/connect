@@ -238,15 +238,15 @@ Typed API domain and permission failures are JSON on standard error, with a stab
 }
 ```
 
-Successful responses remain on standard output. A successful list or match can include
-`"filteredByPermission": true`; keep that field when deciding whether an empty result means no data. An account match
-with no result can also include `triedOn`, listing the keys the API tried.
+Successful responses remain on standard output. If the API marks a response with
+`"filteredByPermission": true`, the CLI instead returns a `forbidden` error so an empty or partial result cannot be
+mistaken for complete data. An account match with no result can also include `triedOn`, listing the keys the API tried.
 
 | Exit | Code             | Meaning                                               |
 | ---- | ---------------- | ----------------------------------------------------- |
 | 1    | `internal_error` | The CLI failed before it could classify the request.  |
-| 2    | usage            | The command, subcommand, or flag syntax is not valid. |
-| 3    | `validation`     | A local check or the API rejected an input value.     |
+| 2    | `usage`          | The command, subcommand, or flag syntax is not valid. |
+| 3    | `validation`     | The API rejected an input value.                      |
 | 4    | `not_found`      | The requested record does not exist.                  |
 | 5    | `forbidden`      | The command or record is not permitted for this user. |
 | 6    | `api_error`      | Another API or HTTP failure occurred.                 |

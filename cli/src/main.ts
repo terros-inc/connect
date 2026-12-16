@@ -22,7 +22,13 @@ import { buildTerrosClient } from './api/query'
 import { runApiHistoryQuery } from './apiHistory'
 import { signInWithSensitiveScope } from './auth/auth0'
 import { clearOpenApiCache } from './cache'
-import { classifyCliError, reportCliError, reportDomainError, reportValidationError } from './cliErrors'
+import {
+  classifyCliError,
+  reportCliError,
+  reportDomainError,
+  reportUsageError,
+  reportValidationError,
+} from './cliErrors'
 import { commandRegistry, getCommandGroup } from './commands'
 import {
   buildCliCommandTree,
@@ -223,7 +229,7 @@ async function run(argv: string[]): Promise<void> {
     input = buildEndpointInput(endpoint, flags, base)
   } catch (error) {
     if (!(error instanceof UnknownParameterError)) {
-      reportValidationError(error)
+      reportUsageError(error)
       return
     }
     const impersonationMessage = impersonationFlagMessage(error.parameters)
@@ -261,7 +267,7 @@ async function run(argv: string[]): Promise<void> {
       input = buildEndpointInput(endpoint, flags, base)
     } catch (retryError) {
       if (!(retryError instanceof UnknownParameterError)) {
-        reportValidationError(retryError)
+        reportUsageError(retryError)
         return
       }
       reportError(unknownParameterMessage(retryError, endpoint, refreshStatus))
@@ -296,11 +302,28 @@ async function run(argv: string[]): Promise<void> {
     console.error(hint)
     return
   }
+  if (isPermissionFiltered(response)) {
+    const detail =
+      typeof response.message === 'string'
+        ? response.message
+        : 'Results were filtered because this user is not permitted to view all matching records.'
+    reportDomainError('forbidden', `Not permitted for this user: ${detail}`)
+    return
+  }
   if (upload) await uploadToResponse(response, upload)
   console.log(formatOutput(withoutUploadUrls(response)))
   if (upload) console.error(`Uploaded ${upload.path} to ${upload.field}`)
   const hint = await companyScopeHint({ response })
   if (hint !== undefined) console.error(hint)
+}
+
+function isPermissionFiltered(response: unknown): response is { filteredByPermission: true; message?: unknown } {
+  return (
+    response !== null &&
+    typeof response === 'object' &&
+    'filteredByPermission' in response &&
+    response.filteredByPermission === true
+  )
 }
 
 /**
