@@ -57,11 +57,11 @@ export function currentEntry(history: WorkflowHistoryItem[] | undefined, stageId
   return String(entry.timestamp)
 }
 
-// The webhook names no previous stage, so a delivery is the move into the stage only if it is the save that wrote the
-// entry: its updatedAt is the time of that save, and the entry is the time sales stamped on the history item in it. A
-// later edit of an account already in the stage (installed after it entered, or its trigger set later) carries a
-// later updatedAt. Both times come from one save, so they differ by clock skew and rounding only.
-export const TRANSITION_TOLERANCE_MS = 30 * 1000
+// The delivery proves it is the move into the stage by carrying the stage the account came from and the time of the
+// entry (workflowState.previousStageId and stageEnteredAt, which sales adds to the account webhook): a save that kept
+// the stage names itself as the previous stage, and a stale delivery names an earlier entry. Both are checked against
+// the stored entry, never against the clock.
+export type DeliveredState = { stageId?: string; previousStageId?: string; stageEnteredAt?: number }
 
 type Stored = { account: AccountData; inStage: boolean; record: string; entry: string | undefined }
 
@@ -80,6 +80,16 @@ async function readStored(terros: Terros, accountId: AccountId, trigger: Trigger
 // `value` exactly (omitted or null means empty), and a mismatch fails with Conflict. The published SDK type does not
 // carry it yet, so it is declared here; drop this when the SDK has it.
 type ConditionalUpdate = AccountUpdateInput & { onlyIfCustomField: { fieldId: CustomFieldId; value?: string } }
+
+// Error code account/update answers with when onlyIfCustomField cannot be applied atomically (the patch path is off for
+// the company). Nothing was saved, so it is a not-sent outcome and never a claim. Confirm the name against the published
+// SDK when SALE-65 ships.
+export const ATOMIC_UNAVAILABLE_CODE = 'AtomicUpdateUnavailable'
+
+export class AtomicUnavailable extends Error {}
+
+const isAtomicUnavailable = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && error.code === ATOMIC_UNAVAILABLE_CODE
 
 const isConflict = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === 'Conflict'
 
@@ -103,6 +113,7 @@ async function writeRecord(
     return true
   } catch (error) {
     if (isConflict(error)) return false
+    if (isAtomicUnavailable(error)) throw new AtomicUnavailable('the account cannot be saved atomically', { cause: error })
     const { record } = await readStored(terros, accountId, trigger).catch(() => {
       throw error
     })
@@ -129,11 +140,22 @@ export const attemptKey = (accountId: AccountId, entry: string) => `${accountId}
 export async function enter(
   terros: Terros,
   accountId: AccountId,
-  payloadStageId: string | undefined,
-  payloadUpdatedAt: string | undefined,
+  delivered: DeliveredState | undefined,
   trigger: Trigger
 ): Promise<{ skip: string; notSent?: true } | { entry: string; account: AccountData }> {
-  if (payloadStageId !== trigger.stageId) return { skip: `stage ${payloadStageId} is not the trigger stage` }
+  if (delivered?.stageId !== trigger.stageId) return { skip: `stage ${delivered?.stageId} is not the trigger stage` }
+  if (!delivered.previousStageId || delivered.stageEnteredAt === undefined || delivered.stageEnteredAt === null) {
+    return {
+      notSent: true,
+      skip:
+        'the agreement was NOT sent: the delivery does not say which stage the account came from or when it entered ' +
+        'this one (workflowState.previousStageId and stageEnteredAt), so Send cannot tell the move into the stage from ' +
+        'an edit and sends nothing rather than risk an envelope on a guess',
+    }
+  }
+  if (delivered.previousStageId === delivered.stageId) {
+    return { skip: 'an edit of an account already in the trigger stage, not the move into it' }
+  }
   const stored = await readStored(terros, accountId, trigger)
   if (!stored.inStage) return { skip: 'the delivery is older than the account: it has left the trigger stage' }
   if (!stored.entry) {
@@ -146,18 +168,13 @@ export async function enter(
     }
   }
   if (handled(stored.record, stored.entry)) return { skip: `already handled (${stored.record})` }
-  if (!(Math.abs(Date.parse(payloadUpdatedAt ?? '') - Number(stored.entry)) <= TRANSITION_TOLERANCE_MS)) {
-    return {
-      notSent: true,
-      skip:
-        'the agreement was NOT sent: this delivery is an edit of an account that was already in the trigger stage, ' +
-        'not the move into it',
-    }
+  if (String(delivered.stageEnteredAt) !== stored.entry) {
+    return { skip: `the delivery is for an entry (${delivered.stageEnteredAt}) other than the current one (${stored.entry})` }
   }
   return { entry: stored.entry, account: stored.account }
 }
 
-export type Claim = { token: string; account: AccountData } | { skip: string }
+export type Claim = { token: string; account: AccountData } | { skip: string; notSent?: true }
 
 // The record is read again here because the delivery may have waited, for a Docusign token, since enter: another
 // delivery may have settled the entry since. The entry first observed stays the one claimed: if the account entered
@@ -180,7 +197,19 @@ export async function claim(
     if (!before.inStage) return { skip: 'the account left the trigger stage' }
     if (before.entry !== observedEntry) return { skip: 'the account entered the trigger stage again meanwhile' }
     if (handled(before.record, observedEntry)) return { skip: `already handled (${before.record})` }
-    if (await writeRecord(terros, accountId, trigger, before.record, token)) break
+    let written: boolean
+    try {
+      written = await writeRecord(terros, accountId, trigger, before.record, token)
+    } catch (error) {
+      if (!(error instanceof AtomicUnavailable)) throw error
+      return {
+        notSent: true,
+        skip:
+          'the agreement was NOT sent: the claim could not be saved atomically (the account update refused a ' +
+          'conditional save), so Send sends nothing rather than risk two envelopes',
+      }
+    }
+    if (written) break
     if (attempt === 3) return { skip: 'another delivery kept claiming first' }
   }
   // The save carries no stage condition, so the account is read once more. A read that fails or does not show the

@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { type AccountId, type AccountWebhookData, PermanentError } from '@terros-inc/sdk'
+import { ATOMIC_UNAVAILABLE_CODE } from './claim.ts'
 import { sendAccount, type DocusignDeps } from './outgoing.ts'
 
 // Intent: TECH-9189 — an envelope is sent only when the account enters the trigger stage, once.
@@ -110,13 +111,25 @@ function fakeDocusign(envelopeStatus: 'ok' | number | 'network' | 'opaque404' | 
   return { envelopes, deps, attempts }
 }
 
-// A delivery carries the time of the save that produced it, which is the account's latest history item unless the test
-// sets updatedAt itself.
-const savedAt = (t: ReturnType<typeof fakeTerros>) =>
-  new Date(t.stored.workflowHistory.at(-1)?.timestamp ?? T0).toISOString()
+// What sales delivers for the save that moved the account into its current stage: the stage it came from and the time of
+// the entry. Tests that need another delivery set workflowState fields themselves, and override wins.
+const entering = (
+  data: AccountWebhookData,
+  t: ReturnType<typeof fakeTerros>,
+  state: Record<string, unknown> = {}
+): AccountWebhookData =>
+  ({
+    ...data,
+    workflowState: {
+      ...data.workflowState,
+      previousStageId: 'S.before',
+      stageEnteredAt: t.stored.workflowHistory.at(-1)?.timestamp,
+      ...state,
+    },
+  }) as unknown as AccountWebhookData
 
 const run = (data: AccountWebhookData, t: ReturnType<typeof fakeTerros>, d: ReturnType<typeof fakeDocusign>) =>
-  sendAccount({ ...data, updatedAt: data.updatedAt ?? savedAt(t) }, config, secrets, t.terros, d.deps)
+  sendAccount(entering(data, t), config, secrets, t.terros, d.deps)
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -139,16 +152,54 @@ describe('send once', () => {
     expect(get).not.toHaveBeenCalled()
   })
 
-  // Intent: only entering the stage sends. An account that was already there when Send was installed has an old entry,
-  // so editing it must not read as an entry.
-  test('an edit to an account that entered the stage long before sends nothing', async () => {
+  // Intent: only entering the stage sends. An edit of an account already in the stage names that stage as the one it came
+  // from, whenever the account entered, so it must not read as an entry.
+  test('an edit to an account already in the trigger stage sends nothing', async () => {
     const t = fakeTerros(TRIGGER)
-    t.stored.workflowHistory = [{ stageId: TRIGGER, timestamp: T0 - 2 * 60 * 60 * 1000 }]
     const d = fakeDocusign()
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await run({ ...webhook(TRIGGER), updatedAt: new Date(T0).toISOString() }, t, d)
+    await sendAccount(entering(webhook(TRIGGER), t, { previousStageId: TRIGGER }), config, secrets, t.terros, d.deps)
     expect(d.attempts.posts).toBe(0)
     expect(t.writes).toEqual([])
+  })
+
+  // Intent: Send must not email on a guess: a delivery that does not say where the account came from, or when it
+  // entered, is not sent and says so.
+  test.each([
+    ['previousStageId', { previousStageId: undefined }],
+    ['stageEnteredAt', { stageEnteredAt: undefined }],
+  ])('a delivery without %s sends nothing and says it was not sent', async (_name, state) => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await sendAccount(entering(webhook(TRIGGER), t, state), config, secrets, t.terros, d.deps)
+    expect(d.attempts.posts).toBe(0)
+    expect(t.writes).toEqual([])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('NOT sent'))
+  })
+
+  // Intent: a delivery that waited in the queue belongs to an earlier visit; the account's newer entry sends from its
+  // own delivery, and the old one must not claim it.
+  test('a delivery for an earlier entry does not claim the current one', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const earlier = T0 - 5000
+    await sendAccount(entering(webhook(TRIGGER), t, { stageEnteredAt: earlier }), config, secrets, t.terros, d.deps)
+    expect(d.attempts.posts).toBe(0)
+    expect(t.writes).toEqual([])
+  })
+
+  // Intent: when the account cannot be saved atomically the claim is not made and nothing is sent, and the log says why.
+  test('a refused atomic save sends nothing and is not treated as a claim', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const api = t.terros as unknown as { account: { update: (input: never) => Promise<unknown> } }
+    api.account.update = async () => {
+      throw Object.assign(new Error('atomic patch unavailable'), { code: ATOMIC_UNAVAILABLE_CODE })
+    }
+    await run(webhook(TRIGGER), t, d)
+    expect(d.attempts.posts).toBe(0)
+    expect(t.record()).toBeUndefined()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('NOT sent'))
   })
 
@@ -183,7 +234,7 @@ describe('send once', () => {
     const delivered = webhook(TRIGGER) as unknown as Record<string, unknown>
     delivered.customFieldMap = { 'CF.unit': 'Unit 5' }
     await sendAccount(
-      { ...delivered, updatedAt: savedAt(t) } as never,
+      entering(delivered as unknown as AccountWebhookData, t) as never,
       { ...config, fieldMappings: { ...config.fieldMappings, 'CF.unit': 'unit' } },
       secrets,
       t.terros,
@@ -299,7 +350,7 @@ describe('send once', () => {
         return d.deps.fetch(url as never, init)
       }) as typeof fetch,
     }
-    const result = sendAccount({ ...webhook(TRIGGER), updatedAt: savedAt(t) }, config, secrets, t.terros, slow)
+    const result = sendAccount(entering(webhook(TRIGGER), t), config, secrets, t.terros, slow)
     if (posts) await result
     else await expect(result).rejects.toThrow('Missing signer.email mapping')
     expect(d.attempts.posts).toBe(posts)
@@ -313,7 +364,7 @@ describe('send once', () => {
     t.stored.owner = { email: 'rep@example.test' }
     const d = fakeDocusign()
     await sendAccount(
-      { ...webhook(TRIGGER), updatedAt: savedAt(t) },
+      entering(webhook(TRIGGER), t),
       { ...config, ccRoleName: 'Rep', fieldMappings: { ...config.fieldMappings, 'owner.email': 'cc.email' } },
       secrets,
       t.terros,
@@ -419,7 +470,7 @@ describe('send once', () => {
         return d.deps.fetch(url as never, init)
       }) as typeof fetch,
     }
-    await sendAccount({ ...webhook(TRIGGER), updatedAt: savedAt(t) }, config, secrets, t.terros, slow)
+    await sendAccount(entering(webhook(TRIGGER), t), config, secrets, t.terros, slow)
     expect(d.envelopes).toHaveLength(1)
     expect(t.record()).toBe(`sent:${T0 + 0}:env-1`)
   })
@@ -504,7 +555,7 @@ describe('send once', () => {
         return d.deps.fetch(url as never, init)
       }) as typeof fetch,
     }
-    await sendAccount({ ...webhook(TRIGGER), updatedAt: savedAt(t) }, config, secrets, t.terros, slow)
+    await sendAccount(entering(webhook(TRIGGER), t), config, secrets, t.terros, slow)
     expect(d.envelopes).toHaveLength(1)
     expect(t.record()).toBe(`sent:${T0 + 2}:env-1`)
   })
@@ -526,7 +577,7 @@ describe('send once', () => {
         return res
       }) as typeof fetch,
     }
-    await sendAccount({ ...webhook(TRIGGER), updatedAt: savedAt(t) }, config, secrets, t.terros, slow)
+    await sendAccount(entering(webhook(TRIGGER), t), config, secrets, t.terros, slow)
     expect(d.envelopes).toHaveLength(2)
     expect(t.record()).toBe(`sent:${T0 + 2}:env-2`)
   })
@@ -702,7 +753,7 @@ describe('send once', () => {
           return Response.json({ envelopes })
         }) as typeof fetch,
       }
-      const result = sendAccount({ ...webhook(TRIGGER), updatedAt: savedAt(t) }, config, secrets, t.terros, deps)
+      const result = sendAccount(entering(webhook(TRIGGER), t), config, secrets, t.terros, deps)
       if (rejects) {
         const error = await result.catch((e: unknown) => e)
         expect(error).toBeInstanceOf(PermanentError)

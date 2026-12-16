@@ -60,7 +60,7 @@ export async function sendAccount(
   if (!accountId) throw Error('Missing account id')
 
   const trigger = readTrigger(scriptConfig)
-  const entry = await enter(terros, account.id, account.workflowState?.stageId, account.updatedAt, trigger)
+  const entry = await enter(terros, account.id, account.workflowState, trigger)
   if ('skip' in entry) {
     if (entry.notSent) console.warn(`Account ${accountId}: ${entry.skip}`)
     else console.log(`Skipping account ${accountId}: ${entry.skip}`)
@@ -139,7 +139,8 @@ export async function sendAccount(
 
   const claim = await claimAccount(terros, account.id, trigger, entry.entry)
   if ('skip' in claim) {
-    console.log(`Skipping account ${accountId}: ${claim.skip}`)
+    if (claim.notSent) console.warn(`Account ${accountId}: ${claim.skip}`)
+    else console.log(`Skipping account ${accountId}: ${claim.skip}`)
     return
   }
   const { token } = claim
