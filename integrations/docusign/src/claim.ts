@@ -153,7 +153,8 @@ const isConflict = (error: unknown): boolean => error instanceof Error && 'code'
 type Write = { written: boolean; seen?: Stored }
 
 // Sets the claim field to `value` only while it still holds `expected` ('' for empty), in one call. A Conflict is
-// never retried. Any other failure is an unknown answer: the save may or may not have landed, so the field is read
+// never retried, and a refusal (InvalidRequest, NotAuthorized) is definite: it throws SaveRefused with no read-back or
+// retry. Any other failure is an unknown answer: the save may or may not have landed, so the field is read
 // back and only a field holding `value` counts as written; a field still holding `expected` means the save has not been
 // seen to land (a delayed request may still apply it), and a NotLanded error is thrown. Every outcome that has a read-back carries it (`seen`), because it may already
 // show the account gone from the entry, which the caller must not lose.
@@ -371,8 +372,8 @@ export const release = async (terros: Terros, accountId: AccountId, trigger: Tri
 // Replaces this delivery's claim with its outcome, in one save that applies only while the field still holds the
 // claim token, so a slow send never overwrites a newer entry's record: on a Conflict it leaves the record alone and
 // returns false. It returns true only when the write was confirmed. A redelivery would see the record and skip the
-// entry, so a failed save is retried here and then reported as permanent for someone to fix by hand. A save refused as
-// an invalid request is definite, so it is not retried; the refusal comes before the comparison, so it says nothing
+// entry, so a failed save is retried here and then reported as permanent for someone to fix by hand. A refused save
+// (InvalidRequest or NotAuthorized) is definite, so it is not retried or read back; the refusal comes before the comparison, so it says nothing
 // about what the record holds now.
 export async function settle(
   terros: Terros,
