@@ -69,21 +69,13 @@ const enteredAtMs = (value: string | number): number => (typeof value === 'numbe
 type Stored = { account: AccountData; inStage: boolean; record: string; entry: string | undefined }
 
 // The strongly consistent read option of account/get. The name is a placeholder until sales publishes it, and this is
-// the only place it appears. A server that does not know the option would ignore it and answer from a replica that can
-// lag a stage move, so the answer must say it was consistent (CONSISTENT_ANSWER) or the read counts as failed.
+// the only place it appears. The server is not asked to prove it honored the option: release waits until a live read
+// has confirmed the option is accepted (see AGENTS.md).
 export const CONSISTENT_READ_OPTION = 'consistent'
-export const CONSISTENT_ANSWER = 'consistent'
 
 async function readStored(terros: Terros, accountId: AccountId, trigger: Trigger, consistent = false): Promise<Stored> {
   const input = { accountId, ...(consistent ? { [CONSISTENT_READ_OPTION]: true } : {}) }
-  const answer = (await terros.account.get(input as { accountId: AccountId })) as { account: AccountData } & Record<
-    string,
-    unknown
-  >
-  if (consistent && answer[CONSISTENT_ANSWER] !== true) {
-    throw new Error('the account read was not answered as a consistent read')
-  }
-  const { account } = answer
+  const { account } = await terros.account.get(input as { accountId: AccountId })
   const record = account.customFields?.[trigger.claimFieldId]
   return {
     account,

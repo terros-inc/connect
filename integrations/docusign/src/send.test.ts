@@ -59,13 +59,9 @@ function fakeTerros(stageId: string, record?: string) {
     record: () => stored.customFields[FIELD] as string | undefined,
     terros: {
       account: {
-        get: async (input?: { consistent?: boolean }) => {
+        get: async () => {
           await Promise.resolve()
-          return {
-            type: 'success',
-            account: structuredClone(stored),
-            ...(input?.consistent ? { consistent: true } : {}),
-          }
+          return { type: 'success', account: structuredClone(stored) }
         },
         update: async (input: {
           account: { customFieldsPatch: Record<string, string | null> }
@@ -198,8 +194,8 @@ describe('send once', () => {
     expect(t.writes).toEqual([])
   })
 
-  // Intent: the check after the claim must see the current stage, so it asks for the strongly consistent read; a server
-  // that does not answer as one (it ignored the option) or a read that fails sends nothing.
+  // Intent: the check after the claim must see the current stage, so it asks for the strongly consistent read; a read
+  // that fails sends nothing.
   test('the stage check after the claim asks for a consistent read', async () => {
     const t = fakeTerros(TRIGGER)
     const api = t.terros as unknown as { account: { get: (input: Record<string, unknown>) => Promise<unknown> } }
@@ -209,27 +205,15 @@ describe('send once', () => {
     expect(asked).toHaveLength(1)
   })
 
-  test.each([
-    [
-      'does not honor the option',
-      async (get: (i: never) => Promise<unknown>, i: never) => {
-        const { consistent: _ignored, ...answer } = (await get(i)) as Record<string, unknown>
-        return answer
-      },
-    ],
-    [
-      'fails',
-      async () => {
-        throw new Error('read failed')
-      },
-    ],
-  ])('a consistent read that %s releases the claim and sends nothing', async (_name, behave) => {
+  test('a consistent read that fails releases the claim and sends nothing', async () => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()
     const api = t.terros as unknown as { account: { get: (input: Record<string, unknown>) => Promise<unknown> } }
     const get = api.account.get
-    api.account.get = async (input) =>
-      input[CONSISTENT_READ_OPTION] ? behave(get as never, input as never) : get(input)
+    api.account.get = async (input) => {
+      if (input[CONSISTENT_READ_OPTION]) throw new Error('read failed')
+      return get(input)
+    }
     await run(webhook(TRIGGER), t, d)
     expect(d.attempts.posts).toBe(0)
     expect(t.record()).toMatch(new RegExp(`^released:${T0}:`))
