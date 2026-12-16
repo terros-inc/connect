@@ -35,7 +35,12 @@ export const handler = wrapConnectHandler<CalendarEventWebhook, void, RawConfig>
         } catch (error) {
           if (hasCode(error, 'Conflict')) return 'lost'
           // Refused before anything is written, whatever the message, when the company's per-key save is off.
-          if (hasCode(error, 'InvalidRequest')) return 'unavailable'
+          // Thrown, not skipped, so the run fails visibly; sales does not retry a script that throws.
+          if (hasCode(error, 'InvalidRequest')) {
+            const message = `SERVICETITAN_CLAIM_UNAVAILABLE account=${accountId}: the company's per-key custom field save is off, so no job was created; ask Terros to turn it on`
+            log('error', message)
+            throw new Error(message, { cause: error })
+          }
           if (hasCode(error, 'NotAuthorized')) {
             const message = `SERVICETITAN_CLAIM_UNAUTHORIZED account=${accountId}: the install's key cannot view or write ${fieldId}, so no job was created`
             log('error', message)

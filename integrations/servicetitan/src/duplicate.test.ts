@@ -209,15 +209,18 @@ it('a job whose link save failed is not created again on the next edit', async (
   expect(w.logs.some((line) => line.includes('SERVICETITAN_CLAIM_HELD'))).toBe(true)
 })
 
-it('a company whose per-key save is off gets no job and a warning, whatever the refusal says', async () => {
+it('a company whose per-key save is off fails the run once with no job, whatever the refusal says', async () => {
   const w = world()
   captureLogs(w)
   w.turnOffPerKeySave()
-  await w.deliver('add')
+  await expect(w.deliver('add')).rejects.toThrow('SERVICETITAN_CLAIM_UNAVAILABLE')
+  expect(w.terrosCalls.filter((call) => call.body.onlyIfCustomField)).toHaveLength(1)
   expect(w.st.jobs.size).toBe(0)
   expect(w.st.customers).toHaveLength(0)
   expect(w.account.customFields[LINK_FIELD]).toBeUndefined()
-  expect(w.logs.some((line) => line.includes('SERVICETITAN_CLAIM_UNAVAILABLE'))).toBe(true)
+  expect(w.logs.some((line) => line.startsWith('error: SERVICETITAN_CLAIM_UNAVAILABLE account=Account.example'))).toBe(
+    true
+  )
 })
 
 it('a claim refused as NotAuthorized fails the run once and creates no job', async () => {

@@ -575,17 +575,6 @@ it('creates nothing when another run already took the claim', async () => {
   expect(f.stWrites()).toEqual([])
 })
 
-it('creates nothing and warns when the conditional save is unavailable for the company', async () => {
-  const f = fixture()
-  f.ports.claimJobLink = async () => 'unavailable'
-  expect(await f.run()).toMatchObject({ kind: 'skipped', reason: expect.stringContaining('unavailable') })
-  expect(f.stWrites()).toEqual([])
-  expect(f.logs.some((line) => line.startsWith('warn: SERVICETITAN_CLAIM_UNAVAILABLE account=Account.example'))).toBe(
-    true
-  )
-  expect(f.account.customFields!['CF.servicetitanjob']).toBeUndefined()
-})
-
 it('creates nothing when the claim answer is unknown', async () => {
   const f = fixture()
   f.ports.claimJobLink = async () => {

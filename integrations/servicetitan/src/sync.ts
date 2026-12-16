@@ -52,7 +52,7 @@ export type Ports = {
     fieldId: CustomFieldId,
     expected: string | null,
     claim: string
-  ) => Promise<'claimed' | 'lost' | 'unavailable'>
+  ) => Promise<'claimed' | 'lost'>
   // Gives the claim back: saves `restore` (null empties the field) only while the field still holds `claim`.
   releaseJobClaim: (id: AccountId, fieldId: CustomFieldId, claim: string, restore: string | null) => Promise<void>
   // Saves the link only while the field still holds `claim`; a mismatch throws.
@@ -320,13 +320,6 @@ export async function sync(
     restore = raw === undefined || raw === null ? null : String(raw)
     const token = `${CLAIM_PREFIX}${new Date().toISOString()}/${randomUUID()}`
     const outcome = await ports.claimJobLink(account.accountId, config.serviceTitanJobId, restore, token)
-    if (outcome === 'unavailable') {
-      ports.log(
-        'warn',
-        `SERVICETITAN_CLAIM_UNAVAILABLE account=${account.accountId}: the conditional account save was refused, so no job was created`
-      )
-      return { skip: 'the conditional account save is unavailable, so no ServiceTitan job was created' }
-    }
     if (outcome === 'lost') return { skip: 'another run claimed the ServiceTitan job for this account first' }
     claim = token
   }
