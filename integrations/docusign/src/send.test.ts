@@ -110,8 +110,13 @@ function fakeDocusign(envelopeStatus: 'ok' | number | 'network' | 'opaque404' | 
   return { envelopes, deps, attempts }
 }
 
+// A delivery carries the time of the save that produced it, which is the account's latest history item unless the test
+// sets updatedAt itself.
+const savedAt = (t: ReturnType<typeof fakeTerros>) =>
+  new Date(t.stored.workflowHistory.at(-1)?.timestamp ?? T0).toISOString()
+
 const run = (data: AccountWebhookData, t: ReturnType<typeof fakeTerros>, d: ReturnType<typeof fakeDocusign>) =>
-  sendAccount(data, config, secrets, t.terros, d.deps)
+  sendAccount({ ...data, updatedAt: data.updatedAt ?? savedAt(t) }, config, secrets, t.terros, d.deps)
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -141,7 +146,7 @@ describe('send once', () => {
     t.stored.workflowHistory = [{ stageId: TRIGGER, timestamp: T0 - 2 * 60 * 60 * 1000 }]
     const d = fakeDocusign()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await run(webhook(TRIGGER), t, d)
+    await run({ ...webhook(TRIGGER), updatedAt: new Date(T0).toISOString() }, t, d)
     expect(d.attempts.posts).toBe(0)
     expect(t.writes).toEqual([])
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('NOT sent'))
@@ -178,7 +183,7 @@ describe('send once', () => {
     const delivered = webhook(TRIGGER) as unknown as Record<string, unknown>
     delivered.customFieldMap = { 'CF.unit': 'Unit 5' }
     await sendAccount(
-      delivered as never,
+      { ...delivered, updatedAt: savedAt(t) } as never,
       { ...config, fieldMappings: { ...config.fieldMappings, 'CF.unit': 'unit' } },
       secrets,
       t.terros,
@@ -194,6 +199,89 @@ describe('send once', () => {
     delete t.stored.resident
     const d = fakeDocusign()
     await expect(run(webhook(TRIGGER), t, d)).rejects.toThrow('Missing signer.email mapping')
+    expect(d.attempts.posts).toBe(0)
+  })
+
+  // Intent: a genuine later entry must not be lost because an older entry's delivery saved its claim first.
+  test('a newer entry that loses the claim race to an older entry claims again and sends once', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const api = t.terros as unknown as { account: { update: (input: never) => Promise<unknown> } }
+    const update = api.account.update
+    const arrived: { input: never; settle: (r: Promise<unknown>) => void }[] = []
+    let both!: () => void
+    const bothArrived = new Promise<void>((resolve) => (both = resolve))
+    api.account.update = (input: never) => {
+      if (arrived.length >= 2 || !(input as { onlyIfCustomField?: unknown }).onlyIfCustomField) return update(input)
+      // The first two claim saves are held until both deliveries have read the same record; the older one saves first.
+      return new Promise((resolve, reject) => {
+        arrived.push({ input, settle: (r) => r.then(resolve, reject) })
+        if (arrived.length === 2) both()
+      })
+    }
+    const older = run(webhook(TRIGGER), t, d)
+    await vi.waitFor(() => expect(arrived).toHaveLength(1))
+    t.moveTo(PENDING)
+    t.moveTo(TRIGGER)
+    const newer = run(webhook(TRIGGER), t, d)
+    await bothArrived
+    const first = update(arrived[0]!.input)
+    arrived[0]!.settle(first)
+    await first
+    arrived[1]!.settle(update(arrived[1]!.input))
+    await Promise.all([older, newer])
+    expect(d.attempts.posts).toBe(1)
+    expect(t.record()).toBe(`sent:${T0 + 2}:env-1`)
+  })
+
+  // Intent: a claim that cannot be confirmed by reading the account back sends nothing and is given back.
+  test.each([
+    { name: 'a stale read that does not show the claim', read: 'stale' },
+    { name: 'a failed read', read: 'fails' },
+  ])('$name after the claim sends nothing and gives the claim back', async ({ read }) => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const api = t.terros as unknown as {
+      account: { get: () => Promise<unknown>; update: (input: never) => Promise<unknown> }
+    }
+    const get = api.account.get
+    const update = api.account.update
+    let claimed = false
+    api.account.update = async (input: never) => {
+      const result = await update(input)
+      claimed = claimed || !!(input as { onlyIfCustomField?: unknown }).onlyIfCustomField
+      return result
+    }
+    let reads = 0
+    api.account.get = async () => {
+      // The first read is enter's, the second claim's, the third the read-back.
+      if (++reads === 3) {
+        if (read === 'fails') throw new Error('read failed')
+        const stale = (await get()) as { account: { customFields: Record<string, unknown> } }
+        stale.account.customFields = {}
+        return stale
+      }
+      return get()
+    }
+    await run(webhook(TRIGGER), t, d)
+    expect(claimed).toBe(true)
+    expect(d.attempts.posts).toBe(0)
+    expect(t.record()).toMatch(new RegExp(`^released:${T0}:`))
+  })
+
+  // Intent: Send changes only its marker; a stage move saved while it claims stays.
+  test('a stage move saved during the claim survives and nothing is sent', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const api = t.terros as unknown as { account: { update: (input: never) => Promise<unknown> } }
+    const update = api.account.update
+    api.account.update = async (input: never) => {
+      const result = await update(input)
+      if (t.stored.workflowStageId === TRIGGER) t.moveTo(PENDING)
+      return result
+    }
+    await run(webhook(TRIGGER), t, d)
+    expect(t.stored.workflowStageId).toBe(PENDING)
     expect(d.attempts.posts).toBe(0)
   })
 
@@ -294,7 +382,7 @@ describe('send once', () => {
         return d.deps.fetch(url as never, init)
       }) as typeof fetch,
     }
-    await sendAccount(webhook(TRIGGER), config, secrets, t.terros, slow)
+    await sendAccount({ ...webhook(TRIGGER), updatedAt: savedAt(t) }, config, secrets, t.terros, slow)
     expect(d.envelopes).toHaveLength(1)
     expect(t.record()).toBe(`sent:${T0 + 0}:env-1`)
   })
@@ -379,7 +467,7 @@ describe('send once', () => {
         return d.deps.fetch(url as never, init)
       }) as typeof fetch,
     }
-    await sendAccount(webhook(TRIGGER), config, secrets, t.terros, slow)
+    await sendAccount({ ...webhook(TRIGGER), updatedAt: savedAt(t) }, config, secrets, t.terros, slow)
     expect(d.envelopes).toHaveLength(1)
     expect(t.record()).toBe(`sent:${T0 + 2}:env-1`)
   })
@@ -401,7 +489,7 @@ describe('send once', () => {
         return res
       }) as typeof fetch,
     }
-    await sendAccount(webhook(TRIGGER), config, secrets, t.terros, slow)
+    await sendAccount({ ...webhook(TRIGGER), updatedAt: savedAt(t) }, config, secrets, t.terros, slow)
     expect(d.envelopes).toHaveLength(2)
     expect(t.record()).toBe(`sent:${T0 + 2}:env-2`)
   })
@@ -577,7 +665,7 @@ describe('send once', () => {
           return Response.json({ envelopes })
         }) as typeof fetch,
       }
-      const result = sendAccount(webhook(TRIGGER), config, secrets, t.terros, deps)
+      const result = sendAccount({ ...webhook(TRIGGER), updatedAt: savedAt(t) }, config, secrets, t.terros, deps)
       if (rejects) {
         const error = await result.catch((e: unknown) => e)
         expect(error).toBeInstanceOf(PermanentError)

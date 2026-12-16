@@ -57,10 +57,11 @@ export function currentEntry(history: WorkflowHistoryItem[] | undefined, stageId
   return String(entry.timestamp)
 }
 
-// A delivery follows its change within seconds; an entry older than this was not made by the change being delivered.
-// Without this, an edit to an account that was already in the stage (before Send was installed, or before its trigger
-// was set) looks like an entry, because the history alone cannot say whether a delivery is the transition or a later edit.
-export const ENTRY_WINDOW_MS = 60 * 60 * 1000
+// The webhook names no previous stage, so a delivery is the move into the stage only if it is the save that wrote the
+// entry: its updatedAt is the time of that save, and the entry is the time sales stamped on the history item in it. A
+// later edit of an account already in the stage (installed after it entered, or its trigger set later) carries a
+// later updatedAt. Both times come from one save, so they differ by clock skew and rounding only.
+export const TRANSITION_TOLERANCE_MS = 30 * 1000
 
 type Stored = { account: AccountData; inStage: boolean; record: string; entry: string | undefined }
 
@@ -129,6 +130,7 @@ export async function enter(
   terros: Terros,
   accountId: AccountId,
   payloadStageId: string | undefined,
+  payloadUpdatedAt: string | undefined,
   trigger: Trigger
 ): Promise<{ skip: string; notSent?: true } | { entry: string; account: AccountData }> {
   if (payloadStageId !== trigger.stageId) return { skip: `stage ${payloadStageId} is not the trigger stage` }
@@ -144,12 +146,12 @@ export async function enter(
     }
   }
   if (handled(stored.record, stored.entry)) return { skip: `already handled (${stored.record})` }
-  if (Date.now() - Number(stored.entry) > ENTRY_WINDOW_MS) {
+  if (!(Math.abs(Date.parse(payloadUpdatedAt ?? '') - Number(stored.entry)) <= TRANSITION_TOLERANCE_MS)) {
     return {
       notSent: true,
       skip:
-        'the agreement was NOT sent: the account has been in the trigger stage for over an hour, so this delivery is ' +
-        'an edit, not the move into it',
+        'the agreement was NOT sent: this delivery is an edit of an account that was already in the trigger stage, ' +
+        'not the move into it',
     }
   }
   return { entry: stored.entry, account: stored.account }
@@ -169,22 +171,32 @@ export async function claim(
   trigger: Trigger,
   observedEntry: string
 ): Promise<Claim> {
-  const before = await readStored(terros, accountId, trigger)
-  if (!before.inStage) return { skip: 'the account left the trigger stage' }
-  if (before.entry !== observedEntry) return { skip: 'the account entered the trigger stage again meanwhile' }
-  if (handled(before.record, observedEntry)) return { skip: `already handled (${before.record})` }
   const token = `sending:${observedEntry}:${new Date().toISOString()}/${randomUUID().slice(0, 8)}`
-  if (!(await writeRecord(terros, accountId, trigger, before.record, token))) {
-    return { skip: 'another delivery claimed it first' }
+  // A Conflict means the record changed since it was read. That is final if the change handled this entry, but an
+  // older entry's delivery may have saved first, so the record is read again and this entry, if still current, tries
+  // again against what is stored now. Nothing is created before a claim succeeds, so this never repeats a create.
+  for (let attempt = 1; ; attempt++) {
+    const before = await readStored(terros, accountId, trigger)
+    if (!before.inStage) return { skip: 'the account left the trigger stage' }
+    if (before.entry !== observedEntry) return { skip: 'the account entered the trigger stage again meanwhile' }
+    if (handled(before.record, observedEntry)) return { skip: `already handled (${before.record})` }
+    if (await writeRecord(terros, accountId, trigger, before.record, token)) break
+    if (attempt === 3) return { skip: 'another delivery kept claiming first' }
   }
-  const after = await readStored(terros, accountId, trigger)
-  if (after.record !== token) return { skip: 'another delivery replaced the claim' }
-  if (!after.inStage || after.entry !== observedEntry) {
-    // Give the claim back (only while the field still holds it) and leave a re-entry to its own delivery. The record
-    // says released rather than going back to what it was, so an undo to this entry cannot make it send later.
+  // The save carries no stage condition, so the account is read once more. A read that fails or does not show the
+  // claim cannot tell a stale read from a replaced claim, so the claim is given back (a save that applies only while
+  // the field still holds this token) and nothing is sent.
+  const after = await readStored(terros, accountId, trigger).catch(() => undefined)
+  const verified = after?.record === token && after.inStage && after.entry === observedEntry
+  if (!verified) {
+    // The record says released rather than going back to what it was, so an undo to this entry cannot make it send later.
     const released = `released:${observedEntry}:${new Date().toISOString()}`
     await settle(terros, accountId, trigger, token, released, 'releasing the claim failed', async () => {})
-    return { skip: 'the account left the trigger stage or entered it again while it was claimed' }
+    return {
+      skip: after
+        ? 'the claim was not confirmed, or the account left the trigger stage or entered it again while it was claimed'
+        : 'the claim could not be confirmed by reading the account back',
+    }
   }
   return { token }
 }
