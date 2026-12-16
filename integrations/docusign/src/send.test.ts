@@ -419,7 +419,7 @@ describe('send once', () => {
             textTabs: [
               { tabLabel: 'ownerTab', value: 'U.owner-example' },
               { tabLabel: 'closerTab', value: 'U.closer-example' },
-              { tabLabel: 'updatedTab', value: '2026-12-15T08:30:00.000Z' },
+              { tabLabel: 'updatedTab', value: '2026-12-15T00:30:00.000-08:00' },
             ],
           },
         },
@@ -442,39 +442,75 @@ describe('send once', () => {
     expect(t.writes).toEqual([])
   })
 
-  // Intent: an exit the strong read-back shows stops the run whatever the field then holds, and nothing is written over it.
+  // Intent: an exit the strong read-back shows stops the run whatever the field held, even when its delayed save then lands
+  // after an undo and the older record would have allowed another claim: nothing is sent and the run writes nothing more.
   test.each([
-    ['the earlier record', undefined],
-    ["another delivery's claim", `sending:${T0}:2026-12-15T00:00:00.000Z/abcdef12`],
-  ])('a lost claim save whose read-back shows the exit and %s sends nothing after an undo', async (_name, other) => {
-    const t = fakeTerros(TRIGGER)
+    ['an older sent record', `sent:${T0 - 5}:env-old`],
+    ["another delivery's older claim", `sending:${T0 - 1}:2026-12-15T00:00:00.000Z/abcdef12`],
+  ])('a lost claim save seen with the exit over %s lands after an undo and sends nothing', async (_name, older) => {
+    const t = fakeTerros(TRIGGER, older)
     const d = fakeDocusign()
     const api = t.terros as unknown as {
       account: { get: (input: Record<string, unknown>) => Promise<unknown>; update: (input: never) => Promise<unknown> }
     }
     const get = api.account.get
-    let updates = 0
+    const update = api.account.update
+    let runUpdates = 0
+    let delayed: never | undefined
     let undone = false
-    api.account.update = async () => {
-      updates++
-      if (other) t.stored.customFields[FIELD] = other
-      t.moveTo('S.other')
-      throw new Error('socket hang up')
+    api.account.update = async (input: never) => {
+      if (delayed === undefined && runUpdates === 0) {
+        runUpdates++
+        delayed = input
+        t.moveTo('S.other')
+        throw new Error('socket hang up')
+      }
+      runUpdates++
+      return update(input)
     }
     api.account.get = async (input) => {
       const result = await get(input)
-      if (updates > 0 && !undone && t.stored.workflowStageId === 'S.other') {
+      if (delayed !== undefined && !undone) {
         undone = true
+        // The snapshot above shows the exit; the save then lands late, after the stage came back.
         t.stored.workflowStageId = TRIGGER
         t.stored.workflowHistory.pop()
+        await update(delayed)
       }
       return result
     }
     await run(webhook(TRIGGER), t, d)
     expect(undone).toBe(true)
-    expect(updates).toBe(1)
+    expect(runUpdates).toBe(1)
     expect(d.attempts.posts).toBe(0)
-    expect(t.record()).toBe(other)
+    expect(t.record()).toMatch(new RegExp(`^sending:${T0}:`))
+  })
+
+  // Intent: the webhook's audit times are Pacific-offset text, so a locked tab keeps its calendar date.
+  test('createdAt and updatedAt map to Pacific-offset text', async () => {
+    const t = fakeTerros(TRIGGER)
+    t.stored.createdAt = Date.UTC(2026, 11, 15, 3, 30, 15, 120)
+    t.stored.updatedAt = Date.UTC(2026, 6, 1, 6, 0, 0, 5)
+    const d = fakeDocusign()
+    await sendAccount(
+      entering(webhook(TRIGGER), t),
+      { ...config, fieldMappings: { ...config.fieldMappings, createdAt: 'createdTab', updatedAt: 'updatedTab' } },
+      secrets,
+      t.terros,
+      d.deps
+    )
+    expect(d.envelopes[0]).toMatchObject({
+      templateRoles: [
+        {
+          tabs: {
+            textTabs: [
+              { tabLabel: 'createdTab', value: '2026-12-14T19:30:15.120-08:00' },
+              { tabLabel: 'updatedTab', value: '2026-06-30T23:00:00.005-07:00' },
+            ],
+          },
+        },
+      ],
+    })
   })
 
   // Intent: a claim whose save reply was lost and whose strong read-back already shows the account gone from the entry is

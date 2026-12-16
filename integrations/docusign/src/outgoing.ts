@@ -313,6 +313,32 @@ function isStructuredRefusal(body: string): boolean {
   }
 }
 
+// ISO text with the America/Los_Angeles offset and millisecond precision, as the webhook writes its audit times. A
+// locked tab shows this text, and the UTC form can fall on another calendar date.
+function pacificIso(ms: number): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Los_Angeles',
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+      .formatToParts(new Date(ms))
+      .map((part) => [part.type, part.value])
+  )
+  const local = Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!, +parts.hour!, +parts.minute!, +parts.second!)
+  const offsetMinutes = Math.round((local - Math.floor(ms / 1000) * 1000) / 60000)
+  const sign = offsetMinutes < 0 ? '-' : '+'
+  const abs = Math.abs(offsetMinutes)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const millis = String(((ms % 1000) + 1000) % 1000).padStart(3, '0')
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}.${millis}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+}
+
 // The account as the webhook shapes it, from the stored account alone: nothing of the delivery is mixed in, so a
 // value cleared since the delivery stays cleared. The stored account's own fields (owner, closer and the rest) stay
 // readable under their names, and the webhook's names for the resident, address and custom fields are laid over them.
@@ -321,11 +347,11 @@ function webhookShape(accountId: AccountData['accountId'], stored: AccountData):
     ...stored,
     id: accountId,
     // The webhook's owner and closer carry their user ID, which the stored account keeps beside them, and its audit
-    // times are ISO text where the stored account has epoch milliseconds.
+    // times are Pacific-offset ISO text where the stored account has epoch milliseconds.
     owner: stored.owner && { ...stored.owner, userId: stored.ownerId },
     closer: stored.closer && { ...stored.closer, userId: stored.closerId },
-    createdAt: stored.createdAt === undefined ? undefined : new Date(stored.createdAt).toISOString(),
-    updatedAt: stored.updatedAt === undefined ? undefined : new Date(stored.updatedAt).toISOString(),
+    createdAt: stored.createdAt === undefined ? undefined : pacificIso(stored.createdAt),
+    updatedAt: stored.updatedAt === undefined ? undefined : pacificIso(stored.updatedAt),
     resident: stored.resident,
     address: stored.location as AccountWebhookData['address'],
     customFieldMap: stored.customFields,

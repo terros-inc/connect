@@ -275,10 +275,11 @@ export async function claim(
     // (or a delayed save of it may yet land), so no retry is offered and the entry stays held.
     if (!confirmed) {
       throw new PermanentError(
-        `This attempt did not send: the stage could not be verified (${reason}), and no envelope was created. Recording ` +
-          "that the entry may be tried again could not be confirmed, so this run offers no retry. Read the account's send " +
-          'record before touching it, and change it only with a conditional save (onlyIfCustomField expecting the value ' +
-          'you read), after checking that no envelope exists.'
+        `This attempt did not send: the stage could not be verified (${reason}), and no envelope was created by this ` +
+          'run. Recording that the entry may be tried again could not be confirmed, so this run offers no retry. This ' +
+          `run's own claim was ${token}. Only if you have confirmed that no envelope exists for this attempt, replace the ` +
+          `record with a conditional save (onlyIfCustomField expecting exactly ${token}); if the field is empty, holds ` +
+          'anything else or is unresolved, leave it alone.'
       )
     }
     return {
