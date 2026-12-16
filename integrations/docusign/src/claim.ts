@@ -139,8 +139,14 @@ class NotLanded extends Error {
   }
 }
 
-const isInvalidRequest = (error: unknown): boolean =>
-  error instanceof Error && 'code' in error && error.code === INVALID_REQUEST_CODE
+// The caller must be able to view the conditioned field, or account/update answers NotAuthorized and saves nothing. Like
+// InvalidRequest it comes before any comparison or write, so it is definite and never retried or read back.
+export const NOT_AUTHORIZED_CODE = 'NotAuthorized'
+
+const isRefusal = (error: unknown): boolean =>
+  error instanceof Error &&
+  'code' in error &&
+  (error.code === INVALID_REQUEST_CODE || error.code === NOT_AUTHORIZED_CODE)
 
 const isConflict = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === 'Conflict'
 
@@ -168,8 +174,12 @@ async function writeRecord(
     return { written: true }
   } catch (error) {
     if (isConflict(error)) return { written: false }
-    if (isInvalidRequest(error))
-      throw new SaveRefused('the conditional save was refused as an invalid request', { cause: error })
+    if (isRefusal(error)) {
+      throw new SaveRefused(
+        'the conditional save was refused before anything was saved (an invalid request, or no view access to the claim field)',
+        { cause: error }
+      )
+    }
     const seen = await readStored(terros, accountId, trigger).catch(() =>
       readAgain(terros, accountId, trigger, sleep, error)
     )
@@ -310,7 +320,8 @@ export async function claim(
           notSent: true,
           skip:
             'the agreement was NOT sent: the claim could not be saved (the account update refused the ' +
-            'conditional save), so Send sends nothing rather than risk two envelopes',
+            'conditional save, as an invalid request or because the install cannot view the claim field), so Send sends ' +
+            'nothing rather than risk two envelopes',
         }
       }
       return unverified('the claim save was not confirmed')
