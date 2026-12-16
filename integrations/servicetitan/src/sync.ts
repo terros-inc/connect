@@ -44,9 +44,15 @@ export type Account = {
 export type Ports = {
   readAccount: (id: AccountId) => Promise<Account>
   writeAccountCustomField: (id: AccountId, fieldId: CustomFieldId, value: string) => Promise<void>
-  // Saves `claim` into the field only while it still holds `expected` (null: empty). False when another run changed
-  // it first. Throws when the answer is unknown, which leaves the claim unproven.
-  claimJobLink: (id: AccountId, fieldId: CustomFieldId, expected: string | null, claim: string) => Promise<boolean>
+  // Saves `claim` into the field only while it still holds `expected` (null: empty). `lost` when another run changed
+  // it first; `unavailable` when the company cannot do the conditional save, which refuses it before writing anything.
+  // Throws when the answer is unknown, which leaves the claim unproven.
+  claimJobLink: (
+    id: AccountId,
+    fieldId: CustomFieldId,
+    expected: string | null,
+    claim: string
+  ) => Promise<'claimed' | 'lost' | 'unavailable'>
   // Saves the link only while the field still holds `claim`; a mismatch throws.
   saveClaimedJobLink: (id: AccountId, fieldId: CustomFieldId, value: string, claim: string) => Promise<void>
   writeEventSourceId: (id: CalendarEventId, sourceId: string) => Promise<void>
@@ -305,13 +311,20 @@ export async function sync(
     if (claim) return
     const raw = account.customFields?.[config.serviceTitanJobId]
     const token = `${CLAIM_PREFIX}${new Date().toISOString()}/${randomUUID()}`
-    const won = await ports.claimJobLink(
+    const outcome = await ports.claimJobLink(
       account.accountId,
       config.serviceTitanJobId,
       raw === undefined || raw === null ? null : String(raw),
       token
     )
-    if (!won) return { skip: 'another run claimed the ServiceTitan job for this account first' }
+    if (outcome === 'unavailable') {
+      ports.log(
+        'warn',
+        `SERVICETITAN_CLAIM_UNAVAILABLE account=${account.accountId}: the conditional account save was refused, so no job was created`
+      )
+      return { skip: 'the conditional account save is unavailable, so no ServiceTitan job was created' }
+    }
+    if (outcome === 'lost') return { skip: 'another run claimed the ServiceTitan job for this account first' }
     claim = token
   }
   const link = async (jobId: number) => {

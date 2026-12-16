@@ -63,9 +63,9 @@ function fixture(options: { budgetMs?: number } = {}) {
     // Enforces the conditional save the real account update will offer: it applies only while the field still holds
     // the expected value (null: empty), otherwise it reports a lost claim.
     claimJobLink: async (_id, fieldId, expected, claim) => {
-      if ((account.customFields?.[fieldId] ?? null) !== expected) return false
+      if ((account.customFields?.[fieldId] ?? null) !== expected) return 'lost'
       account.customFields = { ...account.customFields, [fieldId]: claim }
-      return true
+      return 'claimed'
     },
     saveClaimedJobLink: async (_id, fieldId, value, claim) => {
       if (account.customFields?.[fieldId] !== claim) throw new Error('Conflict: the claim was lost')
@@ -563,9 +563,20 @@ it('keeps the claim and logs a searchable marker when the link save fails, so no
 
 it('creates nothing when another run already took the claim', async () => {
   const f = fixture()
-  f.ports.claimJobLink = async () => false
+  f.ports.claimJobLink = async () => 'lost'
   expect(await f.run()).toMatchObject({ kind: 'skipped', reason: expect.stringContaining('claimed') })
   expect(f.stWrites()).toEqual([])
+})
+
+it('creates nothing and warns when the conditional save is unavailable for the company', async () => {
+  const f = fixture()
+  f.ports.claimJobLink = async () => 'unavailable'
+  expect(await f.run()).toMatchObject({ kind: 'skipped', reason: expect.stringContaining('unavailable') })
+  expect(f.stWrites()).toEqual([])
+  expect(f.logs.some((line) => line.startsWith('warn: SERVICETITAN_CLAIM_UNAVAILABLE account=Account.example'))).toBe(
+    true
+  )
+  expect(f.account.customFields!['CF.servicetitanjob']).toBeUndefined()
 })
 
 it('creates nothing when the claim answer is unknown', async () => {

@@ -4,7 +4,7 @@ import { PermanentError } from './errors.ts'
 import { ServiceTitanClient } from './servicetitan.ts'
 import { skipReason, sync, type CalendarEventWebhook, type Outcome } from './sync.ts'
 
-const isConflict = (error: unknown) => error instanceof Error && 'code' in error && error.code === 'Conflict'
+const hasCode = (error: unknown, code: string) => error instanceof Error && 'code' in error && error.code === code
 
 const log = (level: 'info' | 'warn' | 'error', message: string): void => console[level](message)
 
@@ -31,10 +31,12 @@ export const handler = wrapConnectHandler<CalendarEventWebhook, void, RawConfig>
             account: { accountId, customFieldsPatch: { [fieldId]: claim } },
             onlyIfCustomField: { fieldId, value: expected },
           })
-          return true
+          return 'claimed'
         } catch (error) {
+          if (hasCode(error, 'Conflict')) return 'lost'
+          // Refused before anything is written, whatever the message, when the company's per-key save is off.
+          if (hasCode(error, 'InvalidRequest')) return 'unavailable'
           // Any other failure leaves the claim unproven, so it propagates and nothing is created.
-          if (isConflict(error)) return false
           throw error
         }
       },

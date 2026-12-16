@@ -41,6 +41,7 @@ function world(options: { stLatencyMs?: number; terrosLatencyMs?: number } = {})
   const terrosCalls: { route: string; body: any }[] = []
   // Fails the next save of a job link (`tenantId:jobId`) into the account field, whatever claim writes come first.
   let failNextLinkSave = false
+  let perKeySaveOff = false
   const logs: string[] = []
   const sleep = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms))
   const terros = (route: string, body: any) => {
@@ -56,6 +57,9 @@ function world(options: { stLatencyMs?: number; terrosLatencyMs?: number } = {})
     if (route === 'account/get') return Response.json({ type: 'success', account: structuredClone(account) })
     if (route === 'account/update') {
       const update = body.account
+      if (body.onlyIfCustomField && perKeySaveOff) {
+        return Response.json({ type: 'error', error: 'InvalidRequest', message: 'refused for any reason' })
+      }
       if (body.onlyIfCustomField) {
         const { fieldId, value } = body.onlyIfCustomField
         if ((account.customFields[fieldId] ?? null) !== (value ?? null)) {
@@ -136,6 +140,7 @@ function world(options: { stLatencyMs?: number; terrosLatencyMs?: number } = {})
     event,
     terrosCalls,
     failNextLinkSave: () => (failNextLinkSave = true),
+    turnOffPerKeySave: () => (perKeySaveOff = true),
     logs,
     deliver,
     jobCreates,
@@ -197,6 +202,17 @@ it('a job whose link save failed is not created again on the next edit', async (
   await w.deliver('update')
   expect(w.st.jobs.size).toBe(1)
   expect(w.logs.some((line) => line.includes('SERVICETITAN_CLAIM_HELD'))).toBe(true)
+})
+
+it('a company whose per-key save is off gets no job and a warning, whatever the refusal says', async () => {
+  const w = world()
+  captureLogs(w)
+  w.turnOffPerKeySave()
+  await w.deliver('add')
+  expect(w.st.jobs.size).toBe(0)
+  expect(w.st.customers).toHaveLength(0)
+  expect(w.account.customFields[LINK_FIELD]).toBeUndefined()
+  expect(w.logs.some((line) => line.includes('SERVICETITAN_CLAIM_UNAVAILABLE'))).toBe(true)
 })
 
 it('two overlapping deliveries after the closer changes leave one active job', async () => {
