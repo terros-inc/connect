@@ -1,5 +1,6 @@
 import { createSign } from 'node:crypto'
 import {
+  type AccountData,
   type AccountWebhook,
   type AccountWebhookData,
   type CustomFieldMap,
@@ -66,6 +67,10 @@ export async function sendAccount(
     return
   }
 
+  // The recipients and tab values come from the stored account that gave this entry, not from the delivery: a delivery
+  // that waited in the queue holds the data of an earlier entry.
+  const data = webhookShape(account, entry.account)
+
   const { dsIntegrationKey, dsUserId, dsPrivateKey } = secrets
   if (!dsIntegrationKey) throw new IntegrationError('Missing Docusign auth secret: dsIntegrationKey')
   if (!dsUserId) throw new IntegrationError('Missing Docusign auth secret: dsUserId')
@@ -82,7 +87,7 @@ export async function sendAccount(
   const recipient: Record<string, string | undefined> = {}
   const textTabs: { tabLabel: string; value: string; locked: string }[] = []
   for (const [fieldRef, target] of Object.entries(fieldMappings)) {
-    const value = resolveField(account, fieldRef)
+    const value = resolveField(data, fieldRef)
     if (target.startsWith('signer.') || target.startsWith('cc.')) {
       recipient[target] = value
     } else {
@@ -165,9 +170,14 @@ export async function sendAccount(
     })
     if (envRes.ok) {
       const envelope = (await envRes.json().catch(() => undefined)) as Partial<EnvelopeResult> | undefined
-      outcome = envelope?.envelopeId
-        ? { envelope: { envelopeId: envelope.envelopeId, status: String(envelope.status) } }
-        : { uncertain: `Docusign answered ${envRes.status} without an envelope ID` }
+      // An envelope that exists is not an envelope that went out: a draft or one still processing has reached no one.
+      outcome = !envelope?.envelopeId
+        ? { uncertain: `Docusign answered ${envRes.status} without an envelope ID` }
+        : DISPATCHED.has(String(envelope.status).toLowerCase())
+          ? { envelope: { envelopeId: envelope.envelopeId, status: String(envelope.status) } }
+          : {
+              uncertain: `Docusign answered ${envRes.status} with envelope ${envelope.envelopeId} in status ${envelope.status}, which does not show it was sent`,
+            }
     } else {
       const text = await envRes.text().catch(() => '')
       console.log(`Docusign envelope create failed: ${envRes.status} ${envRes.statusText} ${text}`)
@@ -183,9 +193,12 @@ export async function sendAccount(
             : {
                 uncertain: `Docusign answered ${reason} naming the transaction ID, and its lookup did not confirm an envelope`,
               }
-        } else {
-          // A 4xx other than a timeout is Docusign saying it created nothing.
+        } else if (isStructuredRefusal(text) && envRes.status !== 429) {
+          // Docusign's own error object (an errorCode) on a 4xx says the request was rejected before it created anything.
           outcome = { refused: reason }
+        } else {
+          // Any other 4xx, such as a gateway's page or an empty body, is not Docusign's documented refusal.
+          outcome = { uncertain: `Docusign answered ${reason} with an answer that does not say nothing was created` }
         }
       } else {
         // A 5xx may have created it anyway.
@@ -201,7 +214,8 @@ export async function sendAccount(
       `Docusign may have created an envelope for account ${accountId} (${outcome.uncertain}), so it is not sent ` +
         `again and the account's send record stays ${token}. Look in Docusign for an envelope whose transaction ID or ` +
         `terrosSendAttempt custom field is ${attempt} (an earlier agreement for the account has another one). If you find ` +
-        `one that was sent, replace the record with sent:${claimedEntry}:<its envelope ID>. The attempt stays ` +
+        `one that was sent, replace the record with sent:${claimedEntry}:<its envelope ID>, but only if the field still reads ${token}: ` +
+        "if it holds a newer entry's record, leave it. The attempt stays " +
         'unresolved until someone confirms the outcome in Docusign: a search that finds nothing does not prove nothing ' +
         'was created, since Docusign keeps transaction IDs for only 7 days.'
     )
@@ -215,7 +229,7 @@ export async function sendAccount(
       token,
       failed,
       `Docusign did not create an envelope for account ${accountId} (${outcome.refused}), but replacing its send ` +
-        `record ${token} failed. Clear the record by hand to send it again.`,
+        `record ${token} failed. Replace it only if the field still reads ${token}.`,
       deps.sleep
     )
     throw new PermanentError(
@@ -233,7 +247,7 @@ export async function sendAccount(
     token,
     `sent:${claimedEntry}:${envelope.envelopeId}`,
     `Docusign envelope ${envelope.envelopeId} was created for account ${accountId}, but saving it as the account's ` +
-      `send record failed. Replace ${token} with sent:${claimedEntry}:${envelope.envelopeId} by hand, or the account sends again.`,
+      `send record failed. Replace the record with sent:${claimedEntry}:${envelope.envelopeId} by hand, but only if the field still reads ${token}.`,
     deps.sleep
   )
   return envelope
@@ -264,6 +278,25 @@ async function findEnvelope(
     return more.length === 0 && dispatched ? { envelopeId: only.envelopeId!, status: String(only.status) } : undefined
   } catch {
     return undefined
+  }
+}
+
+// Docusign's error object on a 4xx: JSON with an errorCode.
+function isStructuredRefusal(body: string): boolean {
+  try {
+    return typeof (JSON.parse(body) as { errorCode?: unknown }).errorCode === 'string'
+  } catch {
+    return false
+  }
+}
+
+// The account as the webhook shapes it, from the stored account, so one read gives both the entry and the data.
+function webhookShape(delivered: AccountWebhookData, stored: AccountData): AccountWebhookData {
+  return {
+    ...delivered,
+    resident: stored.resident ?? delivered.resident,
+    address: (stored.location as AccountWebhookData['address']) ?? delivered.address,
+    customFieldMap: stored.customFields ?? delivered.customFieldMap,
   }
 }
 

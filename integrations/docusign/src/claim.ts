@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
+  type AccountData,
   type AccountId,
   type CustomFieldId,
   IntegrationError,
@@ -52,24 +53,31 @@ export function currentEntry(history: WorkflowHistoryItem[] | undefined, stageId
   return String(entry.timestamp)
 }
 
-type Stored = { inStage: boolean; record: string; entry: string | undefined }
+type Stored = { account: AccountData; inStage: boolean; record: string; entry: string | undefined }
 
 async function readStored(terros: Terros, accountId: AccountId, trigger: Trigger): Promise<Stored> {
   const { account } = await terros.account.get({ accountId })
   const record = account.customFields?.[trigger.claimFieldId]
   return {
+    account,
     inStage: account.workflowStageId === trigger.stageId,
     record: typeof record === 'string' ? record : '',
     entry: currentEntry(account.workflowHistory, trigger.stageId),
   }
 }
 
-function writeRecord(terros: Terros, accountId: AccountId, trigger: Trigger, value: string) {
+function writeRecord(terros: Terros, accountId: AccountId, trigger: Trigger, value: string | null) {
   return terros.account.update({ account: { accountId, customFieldsPatch: { [trigger.claimFieldId]: value } } })
 }
 
-// A record that names another entry is a past entry's, and an unrecognized value is not Send's: both let this entry send.
-const handled = (record: string, entry: string) => isRecord(record) && recordEntry(record) === entry
+// The record is one latest record, not one per entry: it keeps the newest entry Send has claimed. Entries only get
+// later (the server stamps each move), so an entry no later than the record's has been handled already, and one
+// earlier is an undo or a rewritten history reaching back to an entry that sent before. An unrecognized value is not
+// Send's and lets the entry send.
+const handled = (record: string, entry: string) => {
+  const recorded = isRecord(record) ? Number(recordEntry(record)) : undefined
+  return recorded !== undefined && recorded >= Number(entry)
+}
 
 // What the Docusign envelope carries to name this attempt, since an account ID also matches earlier envelopes.
 export const attemptKey = (accountId: AccountId, entry: string) => `${accountId}:${entry}`
@@ -81,7 +89,7 @@ export async function enter(
   accountId: AccountId,
   payloadStageId: string | undefined,
   trigger: Trigger
-): Promise<{ skip: string; notSent?: true } | { entry: string }> {
+): Promise<{ skip: string; notSent?: true } | { entry: string; account: AccountData }> {
   const stored = await readStored(terros, accountId, trigger)
   if (!stored.inStage) return { skip: `stage ${payloadStageId} is not the trigger stage` }
   if (payloadStageId !== trigger.stageId)
@@ -96,7 +104,7 @@ export async function enter(
     }
   }
   if (handled(stored.record, stored.entry)) return { skip: `already handled (${stored.record})` }
-  return { entry: stored.entry }
+  return { entry: stored.entry, account: stored.account }
 }
 
 export type Claim = { token: string } | { skip: string }
@@ -127,8 +135,15 @@ export async function claim(
     })
     if (record !== token) throw error
   }
-  const { record } = await readStored(terros, accountId, trigger)
-  return record === token ? { token } : { skip: 'another delivery claimed it first' }
+  const after = await readStored(terros, accountId, trigger)
+  if (after.record !== token) return { skip: 'another delivery claimed it first' }
+  if (!after.inStage || after.entry !== observedEntry) {
+    // The account left the stage or entered it again while the claim was written: nothing is sent for this entry from
+    // here, so give the claim back (only if the field still holds it) and leave the entry to its own delivery.
+    await settle(terros, accountId, trigger, token, before.record || null, 'releasing the claim failed', async () => {})
+    return { skip: 'the account left the trigger stage or entered it again while it was claimed' }
+  }
+  return { token }
 }
 
 // Replaces this delivery's claim with its outcome, but never a record another delivery has written since: after a
@@ -140,7 +155,7 @@ export async function settle(
   accountId: AccountId,
   trigger: Trigger,
   token: string,
-  value: string,
+  value: string | null,
   failure: string,
   sleep: (ms: number) => Promise<void>
 ): Promise<void> {

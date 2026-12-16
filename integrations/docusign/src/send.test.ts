@@ -41,6 +41,7 @@ function fakeTerros(stageId: string, record?: string) {
     accountId,
     workflowStageId: stageId,
     workflowHistory: [{ stageId, timestamp: clock }],
+    resident: { firstName: 'Pat', email: 'user@example.test' },
     customFields: record ? { [FIELD]: record } : {},
   } as Record<string, any>
   const writes: unknown[] = []
@@ -73,19 +74,26 @@ function fakeTerros(stageId: string, record?: string) {
   }
 }
 
-function fakeDocusign(envelopeStatus: 'ok' | number | 'network' = 'ok') {
+function fakeDocusign(envelopeStatus: 'ok' | number | 'network' | 'opaque404' | 'unconfirmed' = 'ok') {
   const envelopes: unknown[] = []
+  // Every create request, including one whose answer is lost before it is read.
+  const attempts = { posts: 0 }
   const deps: DocusignDeps = {
     sleep: async () => {},
     fetch: (async (url: string, init: RequestInit) => {
       if (String(url).endsWith('/oauth/token')) return Response.json({ access_token: 'token-example' })
+      attempts.posts++
       if (envelopeStatus === 'network') throw new TypeError('fetch failed')
       envelopes.push(JSON.parse(String(init.body)))
       if (envelopeStatus === 'ok') return Response.json({ envelopeId: `env-${envelopes.length}`, status: 'sent' })
-      return new Response('{}', { status: envelopeStatus })
+      if (envelopeStatus === 'unconfirmed') return Response.json({ envelopeId: 'env-draft', status: 'created' })
+      if (envelopeStatus === 'opaque404') return new Response('{}', { status: 404 })
+      // Docusign's own refusals carry an errorCode; a 5xx does not.
+      const body = envelopeStatus < 500 ? { errorCode: 'TEMPLATE_ID_INVALID', message: 'example' } : {}
+      return Response.json(body, { status: envelopeStatus })
     }) as typeof fetch,
   }
-  return { envelopes, deps }
+  return { envelopes, deps, attempts }
 }
 
 const run = (data: AccountWebhookData, t: ReturnType<typeof fakeTerros>, d: ReturnType<typeof fakeDocusign>) =>
@@ -314,6 +322,74 @@ describe('send once', () => {
     expect(t.record()).toBe('sent:3:env-2')
   })
 
+  test('an undo back to an earlier entry after two sends is never a fresh entry', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    await run(webhook(TRIGGER), t, d)
+    t.moveTo(PENDING)
+    t.moveTo(TRIGGER)
+    await run(webhook(TRIGGER), t, d)
+    expect(t.record()).toBe('sent:3:env-2')
+    t.moveTo(PENDING)
+    // The web undo rewrites the history to its earlier form, which ends in the first entry again.
+    t.stored.workflowHistory = [{ stageId: TRIGGER, timestamp: 1 }]
+    t.stored.workflowStageId = TRIGGER
+    await run(webhook(TRIGGER), t, d)
+    expect(d.envelopes).toHaveLength(2)
+    expect(t.record()).toBe('sent:3:env-2')
+  })
+
+  test('a stale delivery that reaches the first read after a re-entry sends the stored account, not its old data', async () => {
+    const t = fakeTerros(TRIGGER)
+    t.stored.resident = { firstName: 'Quinn', email: 'new@example.test' }
+    const d = fakeDocusign()
+    const stale = { ...webhook(TRIGGER), resident: { firstName: 'Pat', email: 'old@example.test' } }
+    await run(stale as AccountWebhookData, t, d)
+    expect(d.envelopes).toHaveLength(1)
+    expect(JSON.stringify(d.envelopes[0])).toContain('new@example.test')
+    expect(JSON.stringify(d.envelopes[0])).not.toContain('old@example.test')
+  })
+
+  test('a claim whose read-back finds the account left or re-entered the stage is released and sends nothing', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const api = t.terros as unknown as { account: { update: (input: never) => Promise<unknown> } }
+    const update = api.account.update
+    let moved = false
+    api.account.update = async (input: never) => {
+      const result = await update(input)
+      if (!moved) {
+        moved = true
+        t.moveTo(PENDING)
+        t.moveTo(TRIGGER)
+      }
+      return result
+    }
+    await run(webhook(TRIGGER), t, d)
+    expect(d.envelopes).toEqual([])
+    expect(t.record()).toBeUndefined()
+    await run(webhook(TRIGGER), t, d)
+    expect(d.envelopes).toHaveLength(1)
+    expect(t.record()).toBe('sent:3:env-1')
+  })
+
+  test.each([
+    { name: 'an unknown 4xx answer', status: 'opaque404' },
+    { name: 'a 2xx answer for an envelope that is not dispatched', status: 'unconfirmed' },
+  ] as const)(
+    '$name leaves the attempt unresolved and never tells anyone to overwrite a newer claim',
+    async ({ status }) => {
+      const t = fakeTerros(TRIGGER)
+      const d = fakeDocusign(status)
+      const error = await run(webhook(TRIGGER), t, d).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(PermanentError)
+      expect(t.record()).toMatch(/^sending:/)
+      expect((error as Error).message).toMatch(/only if the field still reads sending:/)
+      await run(webhook(TRIGGER), t, d)
+      expect(d.attempts.posts).toBe(1)
+    }
+  )
+
   test('an envelope that may have been created is never retried and keeps the account claimed', async () => {
     for (const status of ['network', 502] as const) {
       const t = fakeTerros(TRIGGER)
@@ -321,7 +397,7 @@ describe('send once', () => {
       await expect(run(webhook(TRIGGER), t, d)).rejects.toBeInstanceOf(PermanentError)
       expect(t.record()).toMatch(/^sending:/)
       await run(webhook(TRIGGER), t, d)
-      expect(d.envelopes.length).toBe(status === 'network' ? 0 : 1)
+      expect(d.attempts.posts).toBe(1)
     }
   })
 
@@ -337,11 +413,13 @@ describe('send once', () => {
     async ({ lookup, record, rejects }) => {
       const t = fakeTerros(TRIGGER)
       const seen: string[] = []
+      let posts = 0
       const deps: DocusignDeps = {
         sleep: async () => {},
         fetch: (async (url: string, init: RequestInit) => {
           if (String(url).endsWith('/oauth/token')) return Response.json({ access_token: 'token-example' })
           seen.push(`${init.method ?? 'GET'} ${new URL(String(url)).search}`)
+          if (init.method === 'POST') posts++
           if (init.method === 'POST') return new Response('{"errorCode":"TRANSACTION_ID_IN_USE"}', { status: 400 })
           if (lookup === 'error') return new Response('{}', { status: 500 })
           const listed = {
@@ -365,6 +443,7 @@ describe('send once', () => {
         expect((error as Error).message).not.toMatch(/move the account out/)
       } else await expect(result).resolves.toEqual({ envelopeId: 'env-first', status: 'sent' })
       expect(t.record()).toMatch(record)
+      expect(posts).toBe(1)
       expect(seen[1]).toContain(`transaction_ids=${encodeURIComponent(`${accountId}:1`)}`)
     }
   )
@@ -388,6 +467,7 @@ describe('send once', () => {
   test('a missing signer email creates nothing and leaves the account unclaimed', async () => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()
+    t.stored.resident = { firstName: 'Pat' }
     const noEmail = { ...webhook(TRIGGER), resident: { firstName: 'Pat' } } as AccountWebhookData
     await expect(run(noEmail, t, d)).rejects.toThrow('Missing signer.email mapping')
     expect(t.writes).toEqual([])
