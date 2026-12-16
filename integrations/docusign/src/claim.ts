@@ -113,7 +113,8 @@ async function writeRecord(
     return true
   } catch (error) {
     if (isConflict(error)) return false
-    if (isAtomicUnavailable(error)) throw new AtomicUnavailable('the account cannot be saved atomically', { cause: error })
+    if (isAtomicUnavailable(error))
+      throw new AtomicUnavailable('the account cannot be saved atomically', { cause: error })
     const { record } = await readStored(terros, accountId, trigger).catch(() => {
       throw error
     })
@@ -169,7 +170,9 @@ export async function enter(
   }
   if (handled(stored.record, stored.entry)) return { skip: `already handled (${stored.record})` }
   if (String(delivered.stageEnteredAt) !== stored.entry) {
-    return { skip: `the delivery is for an entry (${delivered.stageEnteredAt}) other than the current one (${stored.entry})` }
+    return {
+      skip: `the delivery is for an entry (${delivered.stageEnteredAt}) other than the current one (${stored.entry})`,
+    }
   }
   return { entry: stored.entry, account: stored.account }
 }
