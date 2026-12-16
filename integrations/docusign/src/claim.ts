@@ -66,14 +66,12 @@ const enteredAtMs = (value: string | number): number => (typeof value === 'numbe
 
 type Stored = { account: AccountData; inStage: boolean; record: string; entry: string | undefined }
 
-// The strongly consistent read option of account/get. The name is a placeholder until sales publishes it, and this is
-// the only place it appears. The server is not asked to prove it honored the option: release waits until a live read
-// has confirmed the option is accepted (see AGENTS.md).
-export const CONSISTENT_READ_OPTION = 'consistent'
-
-async function readStored(terros: Terros, accountId: AccountId, trigger: Trigger, consistent = false): Promise<Stored> {
-  const input = { accountId, ...(consistent ? { [CONSISTENT_READ_OPTION]: true } : {}) }
-  const { account } = await terros.account.get(input as { accountId: AccountId })
+// Every read here decides whether to send or whether a claim holds, so every read is strongly consistent: an ordinary
+// read can miss a stage entry or a claim write just made. A server that predates the option ignores it and says
+// nothing, and nothing in the answer shows it was used, so this proves freshness only once the option is live in
+// production (see AGENTS.md).
+async function readStored(terros: Terros, accountId: AccountId, trigger: Trigger): Promise<Stored> {
+  const { account } = await terros.account.get({ accountId, consistentRead: true })
   const record = account.customFields?.[trigger.claimFieldId]
   return {
     account,
@@ -219,7 +217,7 @@ export async function claim(
   // The save carries no stage condition, so the account is read once more. A read that fails or does not show the
   // claim cannot tell a stale read from a replaced claim, so the claim is given back (a save that applies only while
   // the field still holds this token) and nothing is sent.
-  const after = await readStored(terros, accountId, trigger, true).catch(() => undefined)
+  const after = await readStored(terros, accountId, trigger).catch(() => undefined)
   const verified = after?.record === token && after.inStage && after.entry === observedEntry
   if (!verified) {
     await release(terros, accountId, trigger, token, observedEntry)

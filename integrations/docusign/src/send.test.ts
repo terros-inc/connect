@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { type AccountId, type AccountWebhookData, PermanentError } from '@terros-inc/sdk'
-import { INVALID_REQUEST_CODE, CONSISTENT_READ_OPTION } from './claim.ts'
+import { INVALID_REQUEST_CODE } from './claim.ts'
 import { sendAccount, type DocusignDeps } from './outgoing.ts'
 
 // Intent: TECH-9189 — an envelope is sent only when the account enters the trigger stage, once.
@@ -204,24 +204,24 @@ describe('send once', () => {
     expect(t.writes).toEqual([])
   })
 
-  // Intent: the check after the claim must see the current stage, so it asks for the strongly consistent read; a read
-  // that fails sends nothing.
-  test('the stage check after the claim asks for a consistent read', async () => {
+  // Intent: every read that decides whether to send asks for the strongly consistent read, since an ordinary read can
+  // miss an entry or claim write just made; the check after the claim, if it fails, sends nothing.
+  test('every account read asks for a consistent read', async () => {
     const t = fakeTerros(TRIGGER)
     const api = t.terros as unknown as { account: { get: (input: Record<string, unknown>) => Promise<unknown> } }
     const get = vi.spyOn(api.account, 'get')
     await run(webhook(TRIGGER), t, fakeDocusign())
-    const asked = get.mock.calls.filter(([input]) => input[CONSISTENT_READ_OPTION] === true)
-    expect(asked).toHaveLength(1)
+    expect(get.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(get.mock.calls.every(([input]) => input.consistentRead === true)).toBe(true)
   })
 
-  test('a consistent read that fails releases the claim and sends nothing', async () => {
+  test('a read after the claim that fails releases the claim and sends nothing', async () => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()
     const api = t.terros as unknown as { account: { get: (input: Record<string, unknown>) => Promise<unknown> } }
     const get = api.account.get
     api.account.get = async (input) => {
-      if (input[CONSISTENT_READ_OPTION]) throw new Error('read failed')
+      if (t.writes.length > 0) throw new Error('read failed')
       return get(input)
     }
     await run(webhook(TRIGGER), t, d)
