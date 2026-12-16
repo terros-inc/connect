@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { environmentApiKey, resolveEnvironment } from '@terros-inc/connect-common'
 import { AuthRequiredError, getTokens, readTokens } from '@terros-inc/connect-common/auth'
-import { loadInternalSpec } from '@terros-inc/mcp-core'
+import { loadInternalSpec, parseEndpoints, type EndpointGroups } from '@terros-inc/mcp-core'
 import { buildTerrosClient } from '../api/query'
 import { readCache, writeCache } from '../cache'
 import { reportError } from '../reportError'
@@ -17,7 +17,10 @@ function tokenIdentity(token: string | undefined): string | undefined {
   return undefined
 }
 
-export async function cacheKey(offline = false): Promise<string | undefined> {
+export async function cacheKey(
+  offline = false,
+  impersonateUserId = process.env.TERROS_IMPERSONATE
+): Promise<string | undefined> {
   let identity = environmentApiKey(resolveEnvironment())
   if (!identity) {
     const tokens = await (offline ? readTokens() : getTokens())
@@ -26,7 +29,7 @@ export async function cacheKey(offline = false): Promise<string | undefined> {
   }
   if (!identity) return undefined
   return createHash('sha256')
-    .update(JSON.stringify([identity, process.env.TERROS_API_ENDPOINT, process.env.TERROS_IMPERSONATE]))
+    .update(JSON.stringify([identity, process.env.TERROS_API_ENDPOINT, impersonateUserId || undefined]))
     .digest('hex')
 }
 
@@ -60,4 +63,19 @@ export async function loadInternalSchemaWithStatus(): Promise<InternalSchemaResu
 
 export async function loadInternalSchema(): Promise<string | undefined> {
   return (await loadInternalSchemaWithStatus()).schema
+}
+
+/** The staff schema without impersonation, used only to distinguish a hidden command from a misspelling. */
+export async function loadStaffEndpoints(): Promise<EndpointGroups | undefined> {
+  const key = await cacheKey(false, '')
+  if (!key) return undefined
+  const schema = await loadInternalSpec({
+    client: buildTerrosClient({ impersonateUserId: '' }),
+    internalCompanyId: 'C:tantalim',
+    cache: {
+      read: (name) => readCache(name, key),
+      write: (name, data) => writeCache(name, key, data),
+    },
+  })
+  return schema === undefined ? undefined : parseEndpoints(schema)
 }

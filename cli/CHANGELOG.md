@@ -4,6 +4,13 @@ Release notes for `@terros-inc/cli`. Each version's entry is its release notes.
 
 ## Unreleased
 
+### Changed: CLI errors have stable codes and distinct exit statuses
+
+API validation, not-found, forbidden and other failures now print structured JSON on standard error with stable
+codes and exit 3, 4, 5 or 6. Invalid command syntax and locally rejected endpoint flags exit 2. Before, these failures
+generally printed plain text and exited 1, so scripts could not distinguish them. When impersonation hides a staff
+command, the CLI now says it is not permitted instead of reporting an unknown command.
+
 ### Fixed: `--version <value>` reaches commands whose request has a `version` field
 
 `terros report kpi --version 2`, `terros area list --version 2` and other commands whose request has a `version`
