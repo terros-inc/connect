@@ -19,7 +19,7 @@
           "name": "claimFieldId",
           "type": "string",
           "customFieldAccess": "write",
-          "description": "Required. Terros account custom field ID (CF.*) of a text field reserved for this app, where Send records that an envelope was sent. It holds one latest record, for the newest stage entry Send has claimed, and Send never empties it. Show it to nobody and let nothing else write to it: Send never overwrites a value that is not its own record."
+          "description": "Required. Terros account custom field ID (CF.*) of a text field reserved for this app, where Send records that an envelope was sent. It holds one latest record, for the newest stage entry Send has claimed, and Send never empties it. Hide it from ordinary users if you like, but Send's own install must keep view access to it (its write grant includes view; a field the install cannot view makes every claim fail with nothing sent). Let nothing else write to it: Send never overwrites a value that is not its own record."
         },
         {
           "name": "dsAuthServer",

@@ -721,38 +721,60 @@ describe('send once', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('NOT sent'))
   })
 
-  // Intent: an identity that cannot view the claim field gets NotAuthorized with nothing saved: the claim stops at the
-  // first answer (no read-back or retry loop), nothing is sent, and the log says why.
-  test('a claim save answered NotAuthorized sends nothing and is not retried', async () => {
+  // Intent: a definite refusal is never followed by a read-back, so Send does not guess at what the record holds.
+  test('a claim save answered NotAuthorized sends nothing, is not retried and is not read back', async () => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const api = t.terros as unknown as { account: { update: (input: never) => Promise<unknown> } }
+    const api = t.terros as unknown as {
+      account: { update: (input: never) => Promise<unknown>; get: (input: never) => Promise<unknown> }
+    }
+    const get = api.account.get
+    let reads = 0
+    let readsAtRefusal = -1
     let saves = 0
+    api.account.get = async (input: never) => {
+      reads++
+      return get(input)
+    }
     api.account.update = async () => {
       saves++
+      readsAtRefusal = reads
       throw Object.assign(new Error('not authorized'), { code: 'NotAuthorized' })
     }
     await run(webhook(TRIGGER), t, d)
     expect(saves).toBe(1)
+    expect(reads).toBe(readsAtRefusal)
     expect(d.attempts.posts).toBe(0)
     expect(t.record()).toBeUndefined()
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/NOT sent.*view the claim field/))
   })
 
-  // Intent: a marker save answered NotAuthorized after the envelope exists is not retried and says the envelope exists.
-  test('a settle save answered NotAuthorized is not retried and says an envelope was created', async () => {
+  test('a settle save answered NotAuthorized is not retried, not read back, and says an envelope was created', async () => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()
-    const api = t.terros as unknown as { account: { update: (input: never) => Promise<unknown> } }
+    const api = t.terros as unknown as {
+      account: { update: (input: never) => Promise<unknown>; get: (input: never) => Promise<unknown> }
+    }
     const update = api.account.update
+    const get = api.account.get
+    let reads = 0
+    let readsAtRefusal = -1
     let saves = 0
+    api.account.get = async (input: never) => {
+      reads++
+      return get(input)
+    }
     api.account.update = async (input: never) => {
-      if (++saves === 2) throw Object.assign(new Error('not authorized'), { code: 'NotAuthorized' })
+      if (++saves === 2) {
+        readsAtRefusal = reads
+        throw Object.assign(new Error('not authorized'), { code: 'NotAuthorized' })
+      }
       return update(input)
     }
     await expect(run(webhook(TRIGGER), t, d)).rejects.toThrow(/env-1 was created/)
     expect(saves).toBe(2)
+    expect(reads).toBe(readsAtRefusal)
     expect(d.attempts.posts).toBe(1)
   })
 
