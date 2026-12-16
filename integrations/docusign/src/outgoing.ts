@@ -320,6 +320,12 @@ function webhookShape(accountId: AccountData['accountId'], stored: AccountData):
   return {
     ...stored,
     id: accountId,
+    // The webhook's owner and closer carry their user ID, which the stored account keeps beside them, and its audit
+    // times are ISO text where the stored account has epoch milliseconds.
+    owner: stored.owner && { ...stored.owner, userId: stored.ownerId },
+    closer: stored.closer && { ...stored.closer, userId: stored.closerId },
+    createdAt: stored.createdAt === undefined ? undefined : new Date(stored.createdAt).toISOString(),
+    updatedAt: stored.updatedAt === undefined ? undefined : new Date(stored.updatedAt).toISOString(),
     resident: stored.resident,
     address: stored.location as AccountWebhookData['address'],
     customFieldMap: stored.customFields,
@@ -348,6 +354,8 @@ function assertMappable(shaped: AccountWebhookData, ref: string): void {
   if (String(ref).trim().startsWith('CF.')) return
   if (root === 'workflowState') {
     if (parts.length === 2 && WORKFLOW_STATE_KEYS.includes(parts[1] ?? '')) return
+  } else if ((root === 'owner' || root === 'closer') && parts[1] === 'memberOf') {
+    // The stored account does not carry the webhook's team memberships for a user.
   } else if (WEBHOOK_ROOTS.includes(root) || root in shaped) return
   throw new PermanentError(
     `The mapping ${ref} is not available from the stored account, so Send cannot fill it and sends nothing. Map a ` +

@@ -127,6 +127,18 @@ export const INVALID_REQUEST_CODE = 'InvalidRequest'
 
 export class SaveRefused extends Error {}
 
+// The answer to a save was lost and the read-back shows the field still holding what it held before. The read is kept
+// because it may already show the account gone from the entry.
+class NotLanded extends Error {
+  constructor(
+    message: string,
+    readonly seen: Stored,
+    options: { cause: unknown }
+  ) {
+    super(message, options)
+  }
+}
+
 const isInvalidRequest = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && error.code === INVALID_REQUEST_CODE
 
@@ -137,8 +149,8 @@ type Write = { written: boolean; seen?: Stored }
 // Sets the claim field to `value` only while it still holds `expected` ('' for empty), in one call. A Conflict is
 // never retried. Any other failure is an unknown answer: the save may or may not have landed, so the field is read
 // back and only a field holding `value` counts as written; a field still holding `expected` means the save did not
-// land, and the original error is thrown. A write confirmed by that read carries the read (`seen`), because it may
-// already show the account gone from the entry, which the caller must not lose.
+// land, and a NotLanded error is thrown. Every outcome that has a read-back carries it (`seen`), because it may already
+// show the account gone from the entry, which the caller must not lose.
 async function writeRecord(
   terros: Terros,
   accountId: AccountId,
@@ -162,8 +174,9 @@ async function writeRecord(
       readAgain(terros, accountId, trigger, sleep, error)
     )
     if (seen.record === (value ?? '')) return { written: true, seen }
-    if (seen.record === expected) throw error
-    return { written: false }
+    if (seen.record === expected)
+      throw new NotLanded(error instanceof Error ? error.message : String(error), seen, { cause: error })
+    return { written: false, seen }
   }
 }
 
@@ -263,9 +276,9 @@ export async function claim(
     if (!confirmed) {
       throw new PermanentError(
         `This attempt did not send: the stage could not be verified (${reason}), and no envelope was created. Recording ` +
-          `that the entry may be tried again could not be confirmed, so the account's send record may stay ${token} ` +
-          'and the entry is held. Replace it with a conditional save (onlyIfCustomField expecting that value) only after ' +
-          'checking that no envelope exists.'
+          "that the entry may be tried again could not be confirmed, so this run offers no retry. Read the account's send " +
+          'record before touching it, and change it only with a conditional save (onlyIfCustomField expecting the value ' +
+          'you read), after checking that no envelope exists.'
       )
     }
     return {
@@ -277,7 +290,8 @@ export async function claim(
   // A Conflict means the record changed since it was read. That is final if the change handled this entry, but an
   // older entry's delivery may have saved first, so the record is read again and this entry, if still current, tries
   // again against what is stored now. Nothing is created before a claim succeeds, so this never repeats a create.
-  let seen: Stored | undefined
+  const exited = (stored?: Stored) => stored !== undefined && (!stored.inStage || stored.entry !== observedEntry)
+  const LEFT = 'the account left the trigger stage or entered it again while it was claimed'
   for (let attempt = 1; ; attempt++) {
     const before = await readStored(terros, accountId, trigger)
     if (!before.inStage) return { skip: 'the account left the trigger stage' }
@@ -288,6 +302,8 @@ export async function claim(
     try {
       write = await writeRecord(terros, accountId, trigger, before.record, token, sleep)
     } catch (error) {
+      // The strong read already showed the exit: the run stops, and nothing is written over what the field holds.
+      if (error instanceof NotLanded && exited(error.seen)) return { skip: LEFT }
       if (error instanceof SaveRefused) {
         return {
           notSent: true,
@@ -298,17 +314,14 @@ export async function claim(
       }
       return unverified('the claim save was not answered and the account could not be read back')
     }
-    if (write.written) {
-      seen = write.seen
-      break
+    // A read-back that shows the account gone from the entry is final: a later undo must not bring that visit back.
+    // Only a claim that read confirmed as this run's own is given back.
+    if (exited(write.seen)) {
+      if (write.written) await release(terros, accountId, trigger, token, observedEntry)
+      return { skip: LEFT }
     }
+    if (write.written) break
     if (attempt === 3) return { skip: 'another delivery kept claiming first' }
-  }
-  // A claim whose reply was lost and was confirmed by a strong read that already showed the account gone from the
-  // entry is over for good: a later undo must not be able to bring that visit back before the final read.
-  if (seen && (!seen.inStage || seen.entry !== observedEntry)) {
-    await release(terros, accountId, trigger, token, observedEntry)
-    return { skip: 'the account left the trigger stage or entered it again while it was claimed' }
   }
   // The save carries no stage condition, so the account is read once more, a bounded number of times if the read
   // fails. A read that works but does not show the claim, or shows the account gone from the entry, gives the claim

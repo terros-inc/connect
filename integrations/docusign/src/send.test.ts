@@ -383,7 +383,98 @@ describe('send once', () => {
       t.terros,
       d.deps
     )
-    expect(d.attempts.posts).toBe(1)
+    expect(d.envelopes[0]).toMatchObject({
+      templateRoles: [{ tabs: { textTabs: [{ tabLabel: 'action', value: '' }] } }],
+    })
+  })
+
+  // Intent: mappings the old webhook supplied keep their values: the user IDs and ISO audit times of the stored account.
+  test('owner and closer user IDs and audit times map to the webhook values', async () => {
+    const t = fakeTerros(TRIGGER)
+    t.stored.ownerId = 'U.owner-example'
+    t.stored.owner = { email: 'rep@example.test' }
+    t.stored.closerId = 'U.closer-example'
+    t.stored.closer = { email: 'closer@example.test' }
+    t.stored.updatedAt = Date.UTC(2026, 11, 15, 8, 30, 0)
+    const d = fakeDocusign()
+    await sendAccount(
+      entering(webhook(TRIGGER), t),
+      {
+        ...config,
+        fieldMappings: {
+          ...config.fieldMappings,
+          'owner.userId': 'ownerTab',
+          'closer.userId': 'closerTab',
+          updatedAt: 'updatedTab',
+        },
+      },
+      secrets,
+      t.terros,
+      d.deps
+    )
+    expect(d.envelopes[0]).toMatchObject({
+      templateRoles: [
+        {
+          tabs: {
+            textTabs: [
+              { tabLabel: 'ownerTab', value: 'U.owner-example' },
+              { tabLabel: 'closerTab', value: 'U.closer-example' },
+              { tabLabel: 'updatedTab', value: '2026-12-15T08:30:00.000Z' },
+            ],
+          },
+        },
+      ],
+    })
+  })
+
+  test('a team membership mapping the stored account cannot fill is refused before any claim', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    await expect(
+      sendAccount(
+        entering(webhook(TRIGGER), t),
+        { ...config, fieldMappings: { ...config.fieldMappings, 'owner.memberOf': 'tab' } },
+        secrets,
+        t.terros,
+        d.deps
+      )
+    ).rejects.toThrow('not available from the stored account')
+    expect(t.writes).toEqual([])
+  })
+
+  // Intent: an exit the strong read-back shows stops the run whatever the field then holds, and nothing is written over it.
+  test.each([
+    ['the earlier record', undefined],
+    ["another delivery's claim", `sending:${T0}:2026-12-15T00:00:00.000Z/abcdef12`],
+  ])('a lost claim save whose read-back shows the exit and %s sends nothing after an undo', async (_name, other) => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    const api = t.terros as unknown as {
+      account: { get: (input: Record<string, unknown>) => Promise<unknown>; update: (input: never) => Promise<unknown> }
+    }
+    const get = api.account.get
+    let updates = 0
+    let undone = false
+    api.account.update = async () => {
+      updates++
+      if (other) t.stored.customFields[FIELD] = other
+      t.moveTo('S.other')
+      throw new Error('socket hang up')
+    }
+    api.account.get = async (input) => {
+      const result = await get(input)
+      if (updates > 0 && !undone && t.stored.workflowStageId === 'S.other') {
+        undone = true
+        t.stored.workflowStageId = TRIGGER
+        t.stored.workflowHistory.pop()
+      }
+      return result
+    }
+    await run(webhook(TRIGGER), t, d)
+    expect(undone).toBe(true)
+    expect(updates).toBe(1)
+    expect(d.attempts.posts).toBe(0)
+    expect(t.record()).toBe(other)
   })
 
   // Intent: a claim whose save reply was lost and whose strong read-back already shows the account gone from the entry is
