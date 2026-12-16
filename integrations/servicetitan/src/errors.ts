@@ -4,3 +4,13 @@
 export class PermanentError extends Error {
   override name = 'PermanentError'
 }
+
+// A create ServiceTitan refused, so nothing was saved and a claim held for it can be given back.
+export class CreateRejectedError extends PermanentError {
+  override name = 'CreateRejectedError'
+}
+
+// A create whose answer is unknown (timeout, 5xx, invalid response): the record may exist, so its claim must stay.
+export class CreateUnknownError extends PermanentError {
+  override name = 'CreateUnknownError'
+}
