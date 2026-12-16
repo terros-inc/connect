@@ -11,15 +11,18 @@ import {
 export type Terros = Pick<TerrosClient, 'account'>
 
 // The send-once record lives in one custom field, never in externalLeadId: one CONNECT webhook serves every Connect
-// app in a company and other apps own that attribute. The field holds a state while an account sits in the trigger
-// stage and is emptied once it leaves, so entering the stage again can send again.
-//   sending:<time>/<id>  a delivery claimed the account and is creating the envelope
-//   sent:<envelopeId>    the envelope exists
-//   failed:<time>:<why>  DocuSign refused the envelope; nothing was created
-const STATES = ['sending:', 'sent:', 'failed:']
+// app in a company and other apps own that attribute. It names the stage entry it belongs to, so entering the
+// stage again is a new entry that sends even when no delivery ever emptied the old record.
+//   sending:<entry>:<time>/<id>  a delivery claimed the entry and is creating the envelope
+//   sent:<entry>:<envelopeId>    the envelope exists
+//   failed:<entry>:<time>:<why>  Docusign refused the envelope; nothing was created
+// The entry is the time of the account's latest move into the trigger stage in its workflow history.
+const STATES = ['sending', 'sent', 'failed']
+const RECORD = new RegExp(`^(${STATES.join('|')}):(\\d+|none):`)
 
-export const isRecord = (value: unknown): value is string =>
-  typeof value === 'string' && STATES.some((state) => value.startsWith(state))
+export const isRecord = (value: unknown): value is string => typeof value === 'string' && RECORD.test(value)
+
+const recordEntry = (record: string): string | undefined => RECORD.exec(record)?.[2]
 
 export type Trigger = { stageId: string; claimFieldId: CustomFieldId }
 
@@ -33,13 +36,18 @@ export function readTrigger(config: { triggerStageId?: string; claimFieldId?: st
   return { stageId, claimFieldId: claimFieldId as CustomFieldId }
 }
 
-async function readStored(terros: Terros, accountId: AccountId, trigger: Trigger) {
+type Stored = { account: AccountData; inStage: boolean; record: string; entry: string }
+
+async function readStored(terros: Terros, accountId: AccountId, trigger: Trigger): Promise<Stored> {
   const { account } = await terros.account.get({ accountId })
   const record = account.customFields?.[trigger.claimFieldId]
+  const entered = (account.workflowHistory ?? []).filter((item) => item.stageId === trigger.stageId)
+  const latest = Math.max(0, ...entered.map((item) => item.timestamp))
   return {
     account,
     inStage: account.workflowStageId === trigger.stageId,
     record: typeof record === 'string' ? record : '',
+    entry: latest > 0 ? String(latest) : 'none',
   }
 }
 
@@ -47,15 +55,21 @@ function writeRecord(terros: Terros, accountId: AccountId, trigger: Trigger, val
   return terros.account.update({ account: { accountId, customFieldsPatch: { [trigger.claimFieldId]: value } } })
 }
 
-// Decides whether this delivery may send. The webhook can be older than the account, so the stored account decides:
-// it must be in the trigger stage now and carry no record. Outside the trigger stage the record is emptied, and an
-// echo of that write finds nothing left to do.
+// A record that names another entry is a past entry's, and an unrecognized value is not Send's: both let this entry send.
+const handled = (stored: Stored) => isRecord(stored.record) && recordEntry(stored.record) === stored.entry
+
+// What the Docusign envelope carries to name this attempt, since an account ID also matches earlier envelopes.
+export const attemptKey = (accountId: AccountId, entry: string) => `${accountId}:${entry}`
+
+// Decides whether this delivery may go on. The webhook can be older than the account, so the stored account decides:
+// it must be in the trigger stage now and carry no record for its current entry. Outside the trigger stage a record
+// is emptied; that only tidies the field, since the entry in a record already keeps a past entry from blocking.
 export async function enter(
   terros: Terros,
   accountId: AccountId,
   payloadStageId: string | undefined,
   trigger: Trigger
-): Promise<{ skip: string } | { stored: AccountData }> {
+): Promise<{ skip: string } | { entry: string }> {
   const stored = await readStored(terros, accountId, trigger)
   if (!stored.inStage) {
     if (isRecord(stored.record)) {
@@ -66,15 +80,22 @@ export async function enter(
   }
   if (payloadStageId !== trigger.stageId)
     return { skip: 'the delivery is older than the account: it was not in the trigger stage' }
-  if (stored.record) return { skip: `already handled (${stored.record})` }
-  return { stored: stored.account }
+  if (handled(stored)) return { skip: `already handled (${stored.record})` }
+  return { entry: stored.entry }
 }
 
-// Two deliveries can both see no record, and the API has no conditional save on a custom field. Each writes its own
-// token and reads it back: the one whose token is not the stored value stands down. A read between another's write
-// and read can still let two through, so the window is the time between this write and its read, not the whole send.
-export async function claim(terros: Terros, accountId: AccountId, trigger: Trigger): Promise<string | undefined> {
-  const token = `sending:${new Date().toISOString()}/${randomUUID().slice(0, 8)}`
+export type Claim = { token: string; entry: string } | { skip: string }
+
+// The record is read again here because the delivery may have waited, for a Docusign token, since enter: another
+// delivery may have settled the entry since, and writing over a finished record would send the entry twice. The API
+// has no conditional save on a custom field, so two deliveries that read an empty record at once each write a token and
+// read it back, and the one whose token is not stored stands down. A delivery that reads between another's write and
+// read-back can still pass: only a conditional save closes that.
+export async function claim(terros: Terros, accountId: AccountId, trigger: Trigger): Promise<Claim> {
+  const before = await readStored(terros, accountId, trigger)
+  if (!before.inStage) return { skip: 'the account left the trigger stage' }
+  if (handled(before)) return { skip: `already handled (${before.record})` }
+  const token = `sending:${before.entry}:${new Date().toISOString()}/${randomUUID().slice(0, 8)}`
   try {
     await writeRecord(terros, accountId, trigger, token)
   } catch (error) {
@@ -85,7 +106,7 @@ export async function claim(terros: Terros, accountId: AccountId, trigger: Trigg
     if (record !== token) throw error
   }
   const { record } = await readStored(terros, accountId, trigger)
-  return record === token ? token : undefined
+  return record === token ? { token, entry: before.entry } : { skip: 'another delivery claimed it first' }
 }
 
 // A redelivery would see the record and skip the account, so a failed write is retried here and then reported as

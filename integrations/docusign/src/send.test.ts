@@ -36,15 +36,22 @@ function webhook(stageId: string): AccountWebhookData {
 // An in-memory account API holding the stored stage and custom fields. Every call yields once, so two deliveries
 // started together interleave their reads and writes the way two requests do.
 function fakeTerros(stageId: string, record?: string) {
-  const stored = { accountId, workflowStageId: stageId, customFields: record ? { [FIELD]: record } : {} } as Record<
-    string,
-    any
-  >
+  let clock = 1
+  const stored = {
+    accountId,
+    workflowStageId: stageId,
+    workflowHistory: [{ stageId, timestamp: clock }],
+    customFields: record ? { [FIELD]: record } : {},
+  } as Record<string, any>
   const writes: unknown[] = []
   return {
     stored,
     writes,
-    moveTo: (stage: string) => (stored.workflowStageId = stage),
+    // Each move is a history item, as the account's workflow history records it.
+    moveTo: (stage: string) => {
+      stored.workflowStageId = stage
+      stored.workflowHistory.push({ stageId: stage, timestamp: ++clock })
+    },
     record: () => stored.customFields[FIELD] as string | undefined,
     terros: {
       account: {
@@ -106,9 +113,13 @@ describe('send once', () => {
     expect(d.envelopes).toHaveLength(1)
     expect(d.envelopes[0]).toMatchObject({
       templateId: 'template-example',
-      customFields: { textCustomFields: [{ name: 'terrosAccountId', value: accountId }] },
+      customFields: {
+        textCustomFields: expect.arrayContaining([
+          expect.objectContaining({ name: 'terrosAccountId', value: accountId }),
+        ]),
+      },
     })
-    expect(t.record()).toBe('sent:env-1')
+    expect(t.record()).toBe('sent:1:env-1')
   })
 
   test('edits while the account stays in the trigger stage, including the echo of its own writes, send nothing', async () => {
@@ -125,7 +136,7 @@ describe('send once', () => {
     const d = fakeDocusign()
     await Promise.all([run(webhook(TRIGGER), t, d), run(webhook(TRIGGER), t, d), run(webhook(TRIGGER), t, d)])
     expect(d.envelopes).toHaveLength(1)
-    expect(t.record()).toBe('sent:env-1')
+    expect(t.record()).toBe('sent:1:env-1')
   })
 
   test('the stage move Docusign makes after sending creates nothing and empties the record', async () => {
@@ -149,18 +160,70 @@ describe('send once', () => {
     t.moveTo(TRIGGER)
     await run(webhook(TRIGGER), t, d)
     expect(d.envelopes).toHaveLength(2)
-    expect(t.record()).toBe('sent:env-2')
+    expect(t.record()).toBe('sent:4:env-2')
   })
 
   test('a delivery older than the account neither sends nor empties a live record', async () => {
-    const t = fakeTerros(TRIGGER, 'sent:env-1')
+    const t = fakeTerros(TRIGGER, 'sent:1:env-1')
     const d = fakeDocusign()
     await run(webhook(PENDING), t, d)
-    expect(t.record()).toBe('sent:env-1')
+    expect(t.record()).toBe('sent:1:env-1')
     t.moveTo(PENDING)
     t.stored.customFields = {}
     await run(webhook(TRIGGER), t, d)
     expect(d.envelopes).toEqual([])
+  })
+
+  test('a re-entry sends even when no delivery for the exit ever arrived to empty the record', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    await run(webhook(TRIGGER), t, d)
+    t.moveTo(PENDING)
+    t.moveTo(TRIGGER)
+    await run(webhook(TRIGGER), t, d)
+    expect(d.envelopes).toHaveLength(2)
+    expect(t.record()).toBe('sent:3:env-2')
+    // The late exit delivery finds the account back in the stage and leaves its record alone.
+    await run(webhook(PENDING), t, d)
+    expect(t.record()).toBe('sent:3:env-2')
+  })
+
+  test('a delivery that waits for Docusign sign-in does not overwrite what another delivery settled meanwhile', async () => {
+    const t = fakeTerros(TRIGGER)
+    const d = fakeDocusign()
+    let other: Promise<unknown> | undefined
+    const slow: DocusignDeps = {
+      ...d.deps,
+      fetch: (async (url: string, init: RequestInit) => {
+        if (String(url).endsWith('/oauth/token') && !other) {
+          other = run(webhook(TRIGGER), t, d)
+          await other
+        }
+        return d.deps.fetch(url as never, init)
+      }) as typeof fetch,
+    }
+    await sendAccount(webhook(TRIGGER), config, secrets, t.terros, slow)
+    expect(d.envelopes).toHaveLength(1)
+    expect(t.record()).toBe('sent:1:env-1')
+  })
+
+  test('the envelope names its attempt, and recovery points at that attempt rather than the account', async () => {
+    const t = fakeTerros(TRIGGER)
+    const ok = fakeDocusign()
+    await run(webhook(TRIGGER), t, ok)
+    expect(ok.envelopes[0]).toMatchObject({
+      transactionId: `${accountId}:1`,
+      customFields: {
+        textCustomFields: expect.arrayContaining([
+          { name: 'terrosSendAttempt', value: `${accountId}:1`, show: 'false' },
+        ]),
+      },
+    })
+
+    const lost = fakeDocusign('network')
+    t.moveTo(PENDING)
+    t.moveTo(TRIGGER)
+    await expect(run(webhook(TRIGGER), t, lost)).rejects.toThrow(`terrosSendAttempt ${accountId}:3`)
   })
 
   test('an envelope that may have been created is never retried and keeps the account claimed', async () => {

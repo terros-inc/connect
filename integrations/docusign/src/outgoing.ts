@@ -7,7 +7,7 @@ import {
   PermanentError,
   wrapConnectHandler,
 } from '@terros-inc/sdk'
-import { claim as claimAccount, enter, readTrigger, settle, type Terros } from './claim.ts'
+import { attemptKey, claim as claimAccount, enter, readTrigger, settle, type Terros } from './claim.ts'
 
 type EnvelopeResult = { envelopeId: string; status: string }
 
@@ -131,10 +131,12 @@ export async function sendAccount(
   const { access_token } = (await tokenRes.json()) as { access_token: string }
 
   const claim = await claimAccount(terros, account.id, trigger)
-  if (!claim) {
-    console.log(`Skipping account ${accountId}: another delivery claimed it first`)
+  if ('skip' in claim) {
+    console.log(`Skipping account ${accountId}: ${claim.skip}`)
     return
   }
+  const { token, entry: claimedEntry } = claim
+  const attempt = attemptKey(account.id, claimedEntry)
 
   let outcome: { envelope: EnvelopeResult } | { refused: string } | { uncertain: string }
   try {
@@ -147,7 +149,15 @@ export async function sendAccount(
       body: JSON.stringify({
         templateId,
         status: 'sent',
-        customFields: { textCustomFields: [{ name: 'terrosAccountId', value: accountId, show: 'false' }] },
+        // Names this attempt: a second envelope for the same account is a different attempt. Docusign keeps
+        // transactionId for 7 days and lists envelopes by it; the custom field stays on the envelope.
+        transactionId: attempt,
+        customFields: {
+          textCustomFields: [
+            { name: 'terrosAccountId', value: accountId, show: 'false' },
+            { name: 'terrosSendAttempt', value: attempt, show: 'false' },
+          ],
+        },
         templateRoles,
       }),
     })
@@ -172,19 +182,20 @@ export async function sendAccount(
   if ('uncertain' in outcome) {
     throw new PermanentError(
       `Docusign may have created an envelope for account ${accountId} (${outcome.uncertain}), so it is not sent ` +
-        `again and the account's send record stays ${claim}. Check Docusign for an envelope with terrosAccountId ` +
-        `${accountId}: if there is none, move the account out of the trigger stage and back in to send it again.`
+        `again and the account's send record stays ${token}. Check Docusign for an envelope with transaction ID or ` +
+        `terrosSendAttempt ${attempt} (an earlier agreement for the account has another one): if there is none, ` +
+        'move the account out of the trigger stage and back in to send it again.'
     )
   }
   if ('refused' in outcome) {
-    const failed = `failed:${new Date().toISOString()}:${outcome.refused}`
+    const failed = `failed:${claimedEntry}:${new Date().toISOString()}:${outcome.refused}`
     await settle(
       terros,
       account.id,
       trigger,
       failed,
       `Docusign did not create an envelope for account ${accountId} (${outcome.refused}), but replacing its send ` +
-        `record ${claim} failed. Clear the record by hand to send it again.`,
+        `record ${token} failed. Clear the record by hand to send it again.`,
       deps.sleep
     )
     throw new PermanentError(
@@ -199,9 +210,9 @@ export async function sendAccount(
     terros,
     account.id,
     trigger,
-    `sent:${envelope.envelopeId}`,
+    `sent:${claimedEntry}:${envelope.envelopeId}`,
     `Docusign envelope ${envelope.envelopeId} was created for account ${accountId}, but saving it as the account's ` +
-      `send record failed. Replace ${claim} with sent:${envelope.envelopeId} by hand, or the account sends again.`,
+      `send record failed. Replace ${token} with sent:${claimedEntry}:${envelope.envelopeId} by hand, or the account sends again.`,
     deps.sleep
   )
   return envelope

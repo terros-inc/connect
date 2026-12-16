@@ -8,7 +8,7 @@
       "entrypoint": "src/outgoing.ts",
       "type": "outgoing",
       "dataType": "Account",
-      "description": "Terros to Docusign. Creates one envelope when an account enters triggerStageId. Edits while it stays there, parallel deliveries and the stage moves from Docusign's own events create none; leaving the stage and entering it again sends a new one.",
+      "description": "Terros to Docusign. Creates one envelope when an account enters triggerStageId. Edits while it stays there and the stage moves from Docusign's own events create none; entering the stage again sends a new one. Install it on every account change, not only on the trigger stage.",
       "configSchema": [
         {
           "name": "triggerStageId",
@@ -19,7 +19,7 @@
           "name": "claimFieldId",
           "type": "string",
           "customFieldAccess": "write",
-          "description": "Required. Terros account custom field ID (CF.*) of a text field reserved for this app, where Send records that an envelope was sent. It is emptied when the account leaves the trigger stage. Show it to nobody and let nothing else write to it."
+          "description": "Required. Terros account custom field ID (CF.*) of a text field reserved for this app, where Send records that an envelope was sent. It names the stage entry it belongs to and is tidied when Send sees the account outside the trigger stage. Show it to nobody and let nothing else write to it."
         },
         {
           "name": "dsAuthServer",
