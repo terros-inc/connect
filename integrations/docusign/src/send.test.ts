@@ -945,7 +945,6 @@ describe('send once', () => {
     expect(d.envelopes[0]).toMatchObject({ templateRoles: [{}, { roleName: 'Rep', email: 'rep@example.test' }] })
   })
 
-  // Intent: Send can copy the account's rep on the envelope beside the cc, and only when the rep is configured.
   const repConfig = {
     ...config,
     ccRoleName: 'Tenant',
@@ -984,12 +983,29 @@ describe('send once', () => {
   })
 
   // Installs without the rep settings, or with a half-set rep, must keep sending the envelope they sent before.
-  test.each<{ name: string; change: Record<string, unknown>; owner: Record<string, string> }>([
-    { name: 'no rep role name is set', change: { repRoleName: undefined }, owner: { email: 'rep@example.test' } },
-    { name: 'the account has no rep email', change: {}, owner: { firstName: 'Riley' } },
-  ])('no rep role is sent when $name', async ({ change, owner }) => {
-    const roles = await sendWithRep({ ...repConfig, ...change }, owner)
-    expect(roles.map((role) => role.roleName)).toEqual(['Landlord', 'Tenant'])
+  const withoutRep = {
+    ...repConfig,
+    repRoleName: undefined,
+    fieldMappings: { ...config.fieldMappings, 'CF.tenantEmail': 'cc.email' },
+  }
+  test.each<{ name: string; sendConfig: Record<string, unknown>; owner: Record<string, string> }>([
+    { name: 'nothing about the rep is configured', sendConfig: withoutRep, owner: { email: 'rep@example.test' } },
+    {
+      name: 'only the rep role name is set',
+      sendConfig: { ...withoutRep, repRoleName: 'Rep' },
+      owner: { email: 'rep@example.test' },
+    },
+    {
+      name: 'the rep email is mapped without a rep role name',
+      sendConfig: { ...repConfig, repRoleName: undefined },
+      owner: { email: 'rep@example.test' },
+    },
+    { name: 'the account has no rep email', sendConfig: repConfig, owner: { firstName: 'Riley' } },
+  ])('the envelope is unchanged when $name', async ({ sendConfig, owner }) => {
+    expect(await sendWithRep(sendConfig, owner)).toEqual([
+      { roleName: 'Landlord', email: 'user@example.test', name: 'Pat', tabs: { textTabs: [] } },
+      { roleName: 'Tenant', email: 'tenant@example.test', name: 'Tenant' },
+    ])
   })
 
   test('entering the trigger stage creates one envelope and records it', async () => {
