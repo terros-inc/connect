@@ -18,6 +18,7 @@ type DocusignScriptConfig = {
   dsAuthServer?: string
   dsBaseUri?: string
   fieldMappings?: Record<string, string>
+  repRoleName?: string
   signerRoleName?: string
   templateId?: string
   triggerStageId?: string
@@ -98,7 +99,7 @@ export async function sendAccount(
     for (const [fieldRef, target] of Object.entries(scriptConfig.fieldMappings ?? {})) {
       assertMappable(shaped, fieldRef)
       const value = resolveField(shaped, fieldRef)
-      if (target.startsWith('signer.') || target.startsWith('cc.')) {
+      if (target.startsWith('signer.') || target.startsWith('cc.') || target.startsWith('rep.')) {
         recipient[target] = value
       } else {
         textTabs.push({ tabLabel: target, value: value || '', locked: 'true' })
@@ -123,6 +124,14 @@ export async function sendAccount(
         roleName: scriptConfig.ccRoleName,
         email: ccEmail,
         name: recipient['cc.name'] || scriptConfig.ccRoleName,
+      })
+    }
+    const repEmail = recipient['rep.email']
+    if (scriptConfig.repRoleName && repEmail) {
+      roles.push({
+        roleName: scriptConfig.repRoleName,
+        email: repEmail,
+        name: recipient['rep.name'] || scriptConfig.repRoleName,
       })
     }
     return roles
