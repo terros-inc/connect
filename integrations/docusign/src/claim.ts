@@ -115,11 +115,6 @@ async function readStored(terros: Terros, accountId: AccountId, trigger: Trigger
   }
 }
 
-// Account/update's onlyIfCustomField, beside onlyIfNoExternalLeadId: the save happens only if the stored field equals
-// `value` exactly (omitted or null means empty), and a mismatch fails with Conflict. The published SDK type does not
-// carry it yet, so it is declared here; drop this when the SDK has it.
-type ConditionalUpdate = AccountUpdateInput & { onlyIfCustomField: { fieldId: CustomFieldId; value?: string } }
-
 // account/update refuses an onlyIfCustomField save that cannot use its per-key path (the company's setting is off, or no
 // customFieldsPatch) before writing anything, with the general InvalidRequest code. Whatever the message, nothing was
 // claimed, so every InvalidRequest on a conditional save means not claimed and not sent.
@@ -166,7 +161,7 @@ async function writeRecord(
   value: string | null,
   sleep: Sleep = pause
 ): Promise<Write> {
-  const input: ConditionalUpdate = {
+  const input: AccountUpdateInput = {
     account: { accountId, customFieldsPatch: { [trigger.claimFieldId]: value } },
     onlyIfCustomField: { fieldId: trigger.claimFieldId, ...(expected ? { value: expected } : {}) },
   }
