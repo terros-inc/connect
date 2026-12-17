@@ -1,6 +1,6 @@
 import { relayEvent } from './incoming.ts'
 
-// Intent: TECH-9189 — the payload and the upsert result hold signer names and emails, so neither is logged.
+// Intent: the payload and the upsert result hold signer names and emails, so neither is logged.
 test('logs the event and account ID but nothing from the payload or the upsert result', async () => {
   const spies = (['log', 'info', 'warn', 'error'] as const).map((level) =>
     vi.spyOn(console, level).mockImplementation(() => {})

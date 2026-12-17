@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto'
 import { type AccountId, type AccountWebhookData, PermanentError } from '@terros-inc/sdk'
 import { sendAccount, type DocusignDeps } from './outgoing.ts'
 
-// Intent: TECH-9189 — an envelope is sent only when the account enters the trigger stage, once.
+// Intent: an envelope is sent only when the account enters the trigger stage, once.
 const accountId = 'Account.example1' as AccountId
 // Entries are real times: a delivery only counts as a move into the stage while the entry is recent.
 const T0 = Date.now()
