@@ -17,6 +17,8 @@ export const CONNECT_PERMISSION_TYPES = [
   'company:read',
   'company:update',
   'company:list',
+  'company:test:add',
+  'company:test:cleanup',
   'customField:list',
   'customField:save',
   'app:list',
