@@ -1,0 +1,174 @@
+{
+  "$schema": "./node_modules/@terros-inc/cli/configSchema.json",
+  "appId": "App.example",
+  "repository": {
+    "url": "https://github.com/terros-inc/connect",
+    "directory": "integrations/builderprime"
+  },
+  "scripts": [
+    {
+      "name": "Builder Prime Lead Sync",
+      "entrypoint": "src/lead.ts",
+      "type": "outgoing",
+      "dataType": "Account",
+      "configSchema": [
+        {
+          "name": "subdomain",
+          "type": "string",
+          "description": "Builder Prime subdomain, the part before .builderprime.com (for example acme). Required. A full hostname or URL is accepted."
+        },
+        {
+          "name": "disabled",
+          "type": "boolean",
+          "description": "Kill switch. Enable to make this script do nothing."
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "description": "Test mode. Enable to log the Builder Prime calls this script would make without sending them or saving anything in Terros."
+        },
+        {
+          "name": "clientIdResponsePath",
+          "type": "string",
+          "description": "Optional. Dot-delimited path to the lead ID in Builder Prime's lead-create response, for example data.client.opportunityId. Tried before the built-in shapes."
+        },
+        {
+          "name": "leadStages",
+          "type": "string",
+          "description": "Optional, Lead Sync only. Comma-separated Terros stage names that create a Builder Prime lead. Blank means every account. Case is ignored. An appointment always creates its account's lead."
+        },
+        {
+          "name": "leadStatusMappings",
+          "type": "mapping",
+          "dataType": "None",
+          "description": "Optional. Key: a Terros workflow stage name. Value: the Builder Prime lead status name, spelled exactly as in Builder Prime."
+        },
+        {
+          "name": "defaultLeadStatusName",
+          "type": "string",
+          "description": "Optional. Builder Prime lead status for a stage with no leadStatusMappings entry."
+        },
+        {
+          "name": "defaultLeadSourceName",
+          "type": "string",
+          "description": "Optional. Builder Prime lead source name for every lead, for example Door Knocking."
+        },
+        {
+          "name": "defaultClassName",
+          "type": "string",
+          "description": "Optional. Builder Prime class name for every lead."
+        },
+        {
+          "name": "defaultProjectTypeName",
+          "type": "string",
+          "description": "Optional. Builder Prime project type name for every lead."
+        },
+        {
+          "name": "defaultMeetingTypeId",
+          "type": "number",
+          "description": "Optional. Builder Prime meeting type ID for every meeting."
+        },
+        {
+          "name": "employeeMappings",
+          "type": "mapping",
+          "dataType": "None",
+          "description": "Optional. Key: a Terros rep email or user ID. Value: a Builder Prime employee ID or email. Without a match the rep's email and name are sent."
+        },
+        {
+          "name": "customFieldMappings",
+          "type": "mapping",
+          "dataType": "Account",
+          "description": "Optional. Key: a Terros custom field ID (CF.…) or account field such as resident.email. Value: the Builder Prime custom field name."
+        }
+      ],
+      "authSchema": {
+        "leadsSecretKey": "Builder Prime leads API secret key",
+        "meetingsApiKey": "Builder Prime meetings API key with the meetings.create and meetings.edit scopes"
+      },
+      "permissions": ["account:list", "account:save"],
+      "slug": "builderprime-lead-sync"
+    },
+    {
+      "name": "Builder Prime Meeting Sync",
+      "entrypoint": "src/meeting.ts",
+      "type": "outgoing",
+      "dataType": "Event",
+      "configSchema": [
+        {
+          "name": "subdomain",
+          "type": "string",
+          "description": "Builder Prime subdomain, the part before .builderprime.com (for example acme). Required. A full hostname or URL is accepted."
+        },
+        {
+          "name": "disabled",
+          "type": "boolean",
+          "description": "Kill switch. Enable to make this script do nothing."
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "description": "Test mode. Enable to log the Builder Prime calls this script would make without sending them or saving anything in Terros."
+        },
+        {
+          "name": "clientIdResponsePath",
+          "type": "string",
+          "description": "Optional. Dot-delimited path to the lead ID in Builder Prime's lead-create response, for example data.client.opportunityId. Tried before the built-in shapes."
+        },
+        {
+          "name": "leadStages",
+          "type": "string",
+          "description": "Optional, Lead Sync only. Comma-separated Terros stage names that create a Builder Prime lead. Blank means every account. Case is ignored. An appointment always creates its account's lead."
+        },
+        {
+          "name": "leadStatusMappings",
+          "type": "mapping",
+          "dataType": "None",
+          "description": "Optional. Key: a Terros workflow stage name. Value: the Builder Prime lead status name, spelled exactly as in Builder Prime."
+        },
+        {
+          "name": "defaultLeadStatusName",
+          "type": "string",
+          "description": "Optional. Builder Prime lead status for a stage with no leadStatusMappings entry."
+        },
+        {
+          "name": "defaultLeadSourceName",
+          "type": "string",
+          "description": "Optional. Builder Prime lead source name for every lead, for example Door Knocking."
+        },
+        {
+          "name": "defaultClassName",
+          "type": "string",
+          "description": "Optional. Builder Prime class name for every lead."
+        },
+        {
+          "name": "defaultProjectTypeName",
+          "type": "string",
+          "description": "Optional. Builder Prime project type name for every lead."
+        },
+        {
+          "name": "defaultMeetingTypeId",
+          "type": "number",
+          "description": "Optional. Builder Prime meeting type ID for every meeting."
+        },
+        {
+          "name": "employeeMappings",
+          "type": "mapping",
+          "dataType": "None",
+          "description": "Optional. Key: a Terros rep email or user ID. Value: a Builder Prime employee ID or email. Without a match the rep's email and name are sent."
+        },
+        {
+          "name": "customFieldMappings",
+          "type": "mapping",
+          "dataType": "Account",
+          "description": "Optional. Key: a Terros custom field ID (CF.…) or account field such as resident.email. Value: the Builder Prime custom field name."
+        }
+      ],
+      "authSchema": {
+        "leadsSecretKey": "Builder Prime leads API secret key",
+        "meetingsApiKey": "Builder Prime meetings API key with the meetings.create and meetings.edit scopes"
+      },
+      "permissions": ["account:list", "account:save", "event:read", "event:save"],
+      "slug": "builderprime-meeting-sync"
+    }
+  ]
+}
