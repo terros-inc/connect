@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto'
-import { type AccountWebhook, type AccountWebhookData, type TerrosClient, wrapConnectHandler } from '@terros-inc/sdk'
+import {
+  type AccountWebhook,
+  type AccountWebhookData,
+  IntegrationError,
+  type TerrosClient,
+  wrapConnectHandler,
+} from '@terros-inc/sdk'
 import { AccuLynxClient, AccuLynxError, type AccuLynxContactType } from './acculynx.ts'
 import {
   type AccuLynxSendConfig,
@@ -23,7 +29,7 @@ export const handler = wrapConnectHandler<AccountWebhook, void, AccuLynxSendConf
   if (payload.action === 'remove') {
     if (testMode) {
       const apiKey = input.context.config.secrets?.apiKey
-      if (!apiKey) throw Error('No AccuLynx apiKey')
+      if (!apiKey) throw new IntegrationError('No AccuLynx apiKey')
       await checkConnection(new AccuLynxClient(apiKey, { diagnostics: true }))
     }
     console.log('Skipping AccuLynx send for Account remove')
@@ -34,7 +40,7 @@ export const handler = wrapConnectHandler<AccountWebhook, void, AccuLynxSendConf
   if (!account) throw Error('Missing account data')
 
   const apiKey = input.context.config.secrets?.apiKey
-  if (!apiKey) throw Error('No AccuLynx apiKey')
+  if (!apiKey) throw new IntegrationError('No AccuLynx apiKey')
 
   await sendAccount(account, config, new AccuLynxClient(apiKey, { diagnostics: testMode }), client, testMode)
 })

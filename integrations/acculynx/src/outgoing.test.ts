@@ -1,4 +1,4 @@
-import type { AccountWebhookData } from '@terros-inc/sdk'
+import { type AccountWebhookData, IntegrationError, PermanentError } from '@terros-inc/sdk'
 import manifest from '../terros.json' with { type: 'json' }
 import { contactTypes, fakeAccuLynx, fakeTerros } from './fakeAccuLynx.ts'
 import { handler, sendAccount as sendAccountWithConfig, toSyncState } from './outgoing.ts'
@@ -498,6 +498,27 @@ describe('sendAccount', () => {
     expect(log.mock.calls.flat().join('\n')).toContain('Skipping AccuLynx send for Account remove')
     vi.unstubAllGlobals()
     log.mockRestore()
+  })
+
+  // Prevents an install with no API key saved from counting as a Terros failure and tripping the on-call alarm, while a
+  // malformed webhook, which only Terros can cause, must still count against Terros.
+  test('a missing API key is an IntegrationError, a webhook without account data is not', async () => {
+    const run = (data: unknown, secrets: Record<string, string>) =>
+      handler({
+        runId: 'ConnectRun.example',
+        context: {
+          payload: { entity: 'Account', action: 'update', data },
+          config: { scriptConfig: { contactTypeId: '' }, secrets },
+        },
+      } as never)
+
+    const missingKey = await run(account(), {}).catch((error: unknown) => error)
+    expect(missingKey).toBeInstanceOf(IntegrationError)
+    expect(missingKey).toHaveProperty('message', 'No AccuLynx apiKey')
+
+    const missingData = await run(undefined, { apiKey: 'key-example' }).catch((error: unknown) => error)
+    expect(missingData).not.toBeInstanceOf(PermanentError)
+    expect(missingData).toHaveProperty('message', 'Missing account data')
   })
 
   test.each([

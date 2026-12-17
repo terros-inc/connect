@@ -22,7 +22,7 @@ export const handler = wrapConnectHandler<AccountWebhook, void, JobNimbusScriptC
   if (!account) return
 
   const apiKey = input.context.config.secrets?.apiKey
-  if (!apiKey) throw Error('No JobNimbus apiKey')
+  if (!apiKey) throw new IntegrationError('No JobNimbus apiKey')
 
   await sendAccount(account, input.context.config.scriptConfig, new JobNimbusClient(apiKey), client)
 })

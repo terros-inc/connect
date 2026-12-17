@@ -1,3 +1,5 @@
+import { IntegrationError } from '@terros-inc/sdk'
+
 const APPTOTO_API = 'https://api.apptoto.com'
 
 export type Secrets = {
@@ -25,7 +27,7 @@ class ApptotoApiError extends Error {
 }
 
 function authorization(secrets: Secrets): string {
-  if (!secrets.username || !secrets.apiKey) throw new Error('Apptoto username and apiKey are required')
+  if (!secrets.username || !secrets.apiKey) throw new IntegrationError('Apptoto username and apiKey are required')
   return `Basic ${Buffer.from(`${secrets.username}:${secrets.apiKey}`).toString('base64')}`
 }
 

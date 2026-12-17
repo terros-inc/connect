@@ -1,4 +1,11 @@
-import { type AccountId, type SmallUser, type TerrosClient, type WorkflowId, wrapConnectHandler } from '@terros-inc/sdk'
+import {
+  type AccountId,
+  IntegrationError,
+  type SmallUser,
+  type TerrosClient,
+  type WorkflowId,
+  wrapConnectHandler,
+} from '@terros-inc/sdk'
 import { AccuLynxClient } from './acculynx.ts'
 import { fromAccuLynxJob, parseJobChange } from './records.ts'
 
@@ -12,7 +19,7 @@ export type AccuLynxWebhookConfig = {
 
 export const handler = wrapConnectHandler<unknown, void, AccuLynxWebhookConfig>(async (input, client) => {
   const apiKey = input.context.config.secrets?.apiKey
-  if (!apiKey) throw Error('No AccuLynx apiKey')
+  if (!apiKey) throw new IntegrationError('No AccuLynx apiKey')
 
   await receiveWebhook(input.context.payload, input.context.config.scriptConfig, new AccuLynxClient(apiKey), client)
 })
