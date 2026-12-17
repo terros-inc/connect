@@ -156,6 +156,8 @@ export type BulkModifyAccountsInput = {
 
 export type AccountGetInput = {
   accountId: AccountId
+  /** true makes the read strongly consistent. A server that predates the option ignores it and answers as usual. */
+  consistentRead?: boolean
 }
 
 export type AccountGetSuccess = ApiSuccess<{

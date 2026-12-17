@@ -8,7 +8,19 @@
       "entrypoint": "src/outgoing.ts",
       "type": "outgoing",
       "dataType": "Account",
+      "description": "Terros to Docusign. Creates one envelope when an account enters triggerStageId. An account created in that stage gets its agreement too. Edits while it stays there and the stage moves from Docusign's own events create none; entering the stage again sends a new one. Recipients come from the stored account. A delivery that is not the save that wrote the entry (an ordinary edit, which carries no entry time) is skipped quietly. An account in the trigger stage whose workflow history does not end there sends nothing and is logged as not sent. A claim that cannot be verified fails the run as not sent; the same delivery may claim again only once the run recorded the entry as unsent; otherwise this run offers no retry. A mapping with no current source is refused before any claim.",
       "configSchema": [
+        {
+          "name": "triggerStageId",
+          "type": "workflow-stage",
+          "description": "Required. The stage that sends an envelope when an account enters it. It must not be a stage the Docusign incoming webhook's stage mappings move accounts into."
+        },
+        {
+          "name": "claimFieldId",
+          "type": "string",
+          "customFieldAccess": "write",
+          "description": "Required. Terros account custom field ID (CF.*) of a text field reserved for this app, where Send records that an envelope was sent. It holds one latest record, for the newest stage entry Send has claimed, and Send never empties it. Hide it from ordinary users if you like, but Send's own install must keep view access to it (its write grant includes view; a field the install cannot view makes every claim fail with nothing sent). Let nothing else write to it: Send never overwrites a value that is not its own record."
+        },
         {
           "name": "dsAuthServer",
           "type": "string",
@@ -43,7 +55,7 @@
           "name": "fieldMappings",
           "type": "mapping",
           "dataType": "Account",
-          "description": "Map a Terros account field (CF.* or a dotted path like resident.email) to a Docusign target: signer.email, signer.name, cc.email, cc.name, or a template tab Data Label"
+          "description": "Map a Terros account field (CF.* or a dotted path of the stored account, such as resident.email or owner.email) to a Docusign target: signer.email, signer.name, cc.email, cc.name, or a template tab Data Label"
         }
       ],
       "authSchema": {
@@ -51,7 +63,7 @@
         "dsUserId": "Docusign impersonated user id",
         "dsPrivateKey": "Docusign RSA private key (PEM) for JWT signing"
       },
-      "permissions": [],
+      "permissions": ["account:list", "account:save"],
       "slug": "docusign-send"
     },
     {
