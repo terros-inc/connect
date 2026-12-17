@@ -1,5 +1,5 @@
 import { IntegrationError } from '@terros-inc/sdk'
-import type { SalesforceLeadAddRequest, SalesforceLeadAddResponse } from './model'
+import type { SalesforceError, SalesforceLeadAddRequest, SalesforceLeadAddResponse } from './model'
 
 export type SalesforceApiConfig = {
   clientId: string
@@ -30,11 +30,40 @@ export async function addLead(
   }
 
   const jsonResponse = (await response.json()) as SalesforceLeadAddResponse
+  // A unique Spotio_ID__c refuses the second of two overlapping runs, which both searched before either lead existed.
+  if (!response.ok && request.Spotio_ID__c && isDuplicateValue(jsonResponse)) {
+    const existing = await findLeadId(config, request.Spotio_ID__c)
+    if (existing) return { id: existing, success: true, errors: [] }
+  }
   if (!response.ok || !jsonResponse.success) {
     console.error(`Salesforce lead creation failed: ${response.status} ${response.statusText}`)
     throw new Error(`Error adding lead to salesforce: ${JSON.stringify(jsonResponse)}`)
   }
   return jsonResponse
+}
+
+// The oldest lead that carries this Terros account ID, so every run picks the same one. A query reads saved records, so
+// it sees a lead whose create answer never arrived.
+export async function findLeadId(config: SalesforceApiConfig, accountId: string): Promise<string | undefined> {
+  const accessToken = await getAccessToken(config)
+  const value = accountId.replace(/[\\']/g, '\\$&')
+  const soql = `SELECT Id, Spotio_ID__c FROM Lead WHERE Spotio_ID__c = '${value}' ORDER BY CreatedDate, Id`
+  const response = await fetch(`${config.url}/services/data/v62.0/query?q=${encodeURIComponent(soql)}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (response.status === 401) tokenCache.delete(config.clientId)
+  if (!response.ok) throw new Error(`Error searching Salesforce leads: ${response.status} ${await response.text()}`)
+  const { records } = (await response.json()) as { records: { Id: string; Spotio_ID__c: string }[] }
+  // Salesforce compares text without case unless the field is unique and case-sensitive; Terros IDs differ by case.
+  const matches = records.filter((lead) => lead.Spotio_ID__c === accountId)
+  if (matches.length > 1)
+    console.warn(`Account ${accountId} has ${matches.length} Salesforce leads: ${matches.map((lead) => lead.Id)}`)
+  return matches[0]?.Id
+}
+
+// A refused create answers with a list of errors, not the success shape.
+function isDuplicateValue(body: unknown): boolean {
+  return Array.isArray(body) && body.some((error: SalesforceError) => error.errorCode === 'DUPLICATE_VALUE')
 }
 
 async function getAccessToken(config: SalesforceApiConfig): Promise<string> {
