@@ -945,6 +945,69 @@ describe('send once', () => {
     expect(d.envelopes[0]).toMatchObject({ templateRoles: [{}, { roleName: 'Rep', email: 'rep@example.test' }] })
   })
 
+  const repConfig = {
+    ...config,
+    ccRoleName: 'Tenant',
+    repRoleName: 'Rep',
+    fieldMappings: {
+      ...config.fieldMappings,
+      'owner.email': 'rep.email',
+      'owner.firstName': 'rep.name',
+      'CF.tenantEmail': 'cc.email',
+    },
+  }
+  const sendWithRep = async (sendConfig: Record<string, unknown>, owner: Record<string, string>) => {
+    const t = fakeTerros(TRIGGER)
+    t.stored.owner = owner
+    t.stored.customFields['CF.tenantEmail'] = 'tenant@example.test'
+    const d = fakeDocusign()
+    await sendAccount(entering(webhook(TRIGGER), t), sendConfig as typeof config, secrets, t.terros, d.deps)
+    return (d.envelopes[0] as { templateRoles: Record<string, unknown>[] }).templateRoles
+  }
+
+  test('a mapped rep is sent as a third role after the signer and the cc', async () => {
+    const roles = await sendWithRep(repConfig, { email: 'rep@example.test', firstName: 'Riley' })
+    expect(roles.map(({ tabs, ...role }) => role)).toEqual([
+      { roleName: 'Landlord', email: 'user@example.test', name: 'Pat' },
+      { roleName: 'Tenant', email: 'tenant@example.test', name: 'Tenant' },
+      { roleName: 'Rep', email: 'rep@example.test', name: 'Riley' },
+    ])
+  })
+
+  // The rep mapping must not fall into the template-tab branch, which would write the rep's email into a tab named after it.
+  test('a rep without a mapped name is named after the role and no rep mapping becomes a tab', async () => {
+    const mappings = { ...repConfig.fieldMappings, 'owner.firstName': 'Note' }
+    const roles = await sendWithRep({ ...repConfig, fieldMappings: mappings }, { email: 'rep@example.test' })
+    expect(roles[2]).toEqual({ roleName: 'Rep', email: 'rep@example.test', name: 'Rep' })
+    expect(roles[0]).toMatchObject({ tabs: { textTabs: [{ tabLabel: 'Note', value: '', locked: 'true' }] } })
+  })
+
+  // Installs without the rep settings, or with a half-set rep, must keep sending the envelope they sent before.
+  const withoutRep = {
+    ...repConfig,
+    repRoleName: undefined,
+    fieldMappings: { ...config.fieldMappings, 'CF.tenantEmail': 'cc.email' },
+  }
+  test.each<{ name: string; sendConfig: Record<string, unknown>; owner: Record<string, string> }>([
+    { name: 'nothing about the rep is configured', sendConfig: withoutRep, owner: { email: 'rep@example.test' } },
+    {
+      name: 'only the rep role name is set',
+      sendConfig: { ...withoutRep, repRoleName: 'Rep' },
+      owner: { email: 'rep@example.test' },
+    },
+    {
+      name: 'the rep email is mapped without a rep role name',
+      sendConfig: { ...repConfig, repRoleName: undefined },
+      owner: { email: 'rep@example.test' },
+    },
+    { name: 'the account has no rep email', sendConfig: repConfig, owner: { firstName: 'Riley' } },
+  ])('the envelope is unchanged when $name', async ({ sendConfig, owner }) => {
+    expect(await sendWithRep(sendConfig, owner)).toEqual([
+      { roleName: 'Landlord', email: 'user@example.test', name: 'Pat', tabs: { textTabs: [] } },
+      { roleName: 'Tenant', email: 'tenant@example.test', name: 'Tenant' },
+    ])
+  })
+
   test('entering the trigger stage creates one envelope and records it', async () => {
     const t = fakeTerros(TRIGGER)
     const d = fakeDocusign()

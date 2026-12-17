@@ -52,10 +52,15 @@
           "description": "Template role name for the optional cc recipient"
         },
         {
+          "name": "repRoleName",
+          "type": "string",
+          "description": "Template role name for the optional rep copy recipient; leave blank to send no rep copy"
+        },
+        {
           "name": "fieldMappings",
           "type": "mapping",
           "dataType": "Account",
-          "description": "Map a Terros account field (CF.* or a dotted path of the stored account, such as resident.email or owner.email) to a Docusign target: signer.email, signer.name, cc.email, cc.name, or a template tab Data Label"
+          "description": "Map a Terros account field (CF.* or a dotted path of the stored account, such as resident.email or owner.email) to a Docusign target: signer.email, signer.name, cc.email, cc.name, rep.email, rep.name, or a template tab Data Label"
         }
       ],
       "authSchema": {
