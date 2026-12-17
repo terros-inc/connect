@@ -1,6 +1,7 @@
 import {
   type AccountData,
   type AccountId,
+  IntegrationError,
   type WebhookAuditProps,
   type WebhookPayload,
   wrapConnectHandler,
@@ -40,9 +41,9 @@ export const handler = wrapConnectHandler<WebhookAccount, void, SalesforceScript
     return
   }
 
-  if (!clientId) throw new Error('Missing Salesforce clientId')
-  if (!clientSecret) throw new Error('Missing Salesforce clientSecret')
-  if (!url) throw new Error('Missing Salesforce url')
+  if (!clientId) throw new IntegrationError('Missing Salesforce clientId')
+  if (!clientSecret) throw new IntegrationError('Missing Salesforce clientSecret')
+  if (!url) throw new IntegrationError('Missing Salesforce url')
 
   const leadInput = toSalesforceLead(payload, scriptConfig.leadType)
   if (!leadInput) {

@@ -1,5 +1,11 @@
 import { createSign } from 'node:crypto'
-import { type AccountWebhook, type AccountWebhookData, type CustomFieldMap, wrapConnectHandler } from '@terros-inc/sdk'
+import {
+  type AccountWebhook,
+  type AccountWebhookData,
+  type CustomFieldMap,
+  IntegrationError,
+  wrapConnectHandler,
+} from '@terros-inc/sdk'
 
 type EnvelopeResult = { envelopeId: string; status: string }
 
@@ -30,9 +36,9 @@ export const handler = wrapConnectHandler<AccountWebhook, EnvelopeResult, Docusi
   }
 
   const { dsIntegrationKey, dsUserId, dsPrivateKey } = secrets
-  if (!dsIntegrationKey) throw Error('Missing Docusign auth secret: dsIntegrationKey')
-  if (!dsUserId) throw Error('Missing Docusign auth secret: dsUserId')
-  if (!dsPrivateKey) throw Error('Missing Docusign auth secret: dsPrivateKey')
+  if (!dsIntegrationKey) throw new IntegrationError('Missing Docusign auth secret: dsIntegrationKey')
+  if (!dsUserId) throw new IntegrationError('Missing Docusign auth secret: dsUserId')
+  if (!dsPrivateKey) throw new IntegrationError('Missing Docusign auth secret: dsPrivateKey')
 
   const { dsAuthServer, dsBaseUri, dsAccountId, templateId, signerRoleName } = scriptConfig
   if (!dsAuthServer) throw Error('Missing Docusign script config: dsAuthServer')

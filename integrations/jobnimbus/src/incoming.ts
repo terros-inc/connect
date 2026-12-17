@@ -1,4 +1,10 @@
-import { type AccountId, type TerrosClient, type WorkflowId, wrapConnectHandler } from '@terros-inc/sdk'
+import {
+  type AccountId,
+  IntegrationError,
+  type TerrosClient,
+  type WorkflowId,
+  wrapConnectHandler,
+} from '@terros-inc/sdk'
 import { JobNimbusClient } from './jobnimbus.ts'
 import { cleanNullValue, getRequestType, toMilliseconds } from './util.ts'
 
@@ -10,7 +16,8 @@ type JobNimbusScriptConfig = {
 
 export const handler = wrapConnectHandler<unknown, void, JobNimbusScriptConfig>(async (input, client) => {
   const apiKey = input.context.config.secrets?.apiKey
-  if (!apiKey) throw Error("No JobNimbus apiKey: add the JobNimbus API key as this script's apiKey secret")
+  if (!apiKey)
+    throw new IntegrationError("No JobNimbus apiKey: add the JobNimbus API key as this script's apiKey secret")
 
   await receiveWebhook(input.context.payload, input.context.config.scriptConfig, new JobNimbusClient(apiKey), client)
 })
