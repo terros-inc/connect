@@ -20,7 +20,7 @@ The prefilled URL is built locally from data already available to the signed-in 
 - **Privacy policy:** https://gaiia.com/privacy-policy
 - **Logo:** [`logo.png`](logo.png), copied from the [official 256×256 PNG](https://cdn.prod.website-files.com/685d8548ff18f67e0ca8eebe/68cac21323ea6040241dca17_gaiia-logo.png)
 
-These values belong on the Connect app record after deployment, not in `terros.json`.
+Set these on the Connect app record after deployment, as [RELEASING.md](../../RELEASING.md#marketplace-listing-policy-links-and-logo) describes.
 
 ## Local development
 
