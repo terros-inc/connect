@@ -38,6 +38,10 @@ Before answering about "my" appointments, tasks or accounts, or before any chang
 signed-in user's own ID, company and role for the request. If the user expects a different person or company than the
 profile shows, stop and tell them which account is signed in.
 
+Fit the answer to the company using only the details the profile returns, such as the company's time zone, its team
+level names and its industries. When a detail the answer depends on is not returned, say it is not recorded rather
+than assuming one.
+
 ## Read safely
 
 - Start with reads. For long lists, pass `summary: true` to get each record's identifying fields, then read the
@@ -62,5 +66,7 @@ profile shows, stop and tell them which account is signed in.
 - The Terros API decides what the user may see and do. When a call is refused as not authorized, do not retry it or
   try another operation to get the same data: tell the user they need that permission from their Terros
   administrator.
+- When a call is waiting for someone's approval, such as an approval card or a pending result, tell the user it is
+  waiting. Do not retry it or look for another way around it.
 - Only work with the signed-in user's own company. Refuse requests for another company's data.
 - When a call is rate limited, wait before trying again rather than repeating it at once.
