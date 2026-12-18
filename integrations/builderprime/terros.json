@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/@terros-inc/cli/configSchema.json",
-  "appId": "App.example",
+  "appId": "App.V1laKnuhYXvDXBtY0ySGT",
   "repository": {
     "url": "https://github.com/terros-inc/connect",
     "directory": "integrations/builderprime"
