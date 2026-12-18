@@ -130,3 +130,18 @@ not to npm, and there is no staging or approval step.
   counts as missing; with neither file, the app's docs are left as they are. The markdown is sent as is: relative links and images do not resolve in the marketplace,
   so use absolute URLs there.
 - The list of integrations is hardcoded in the workflow, so a new integration has to be added to it.
+
+### Marketplace listing: policy links and logo
+
+A publish sets only the app's documentation and repository. Set the rest of the listing on the Connect app record
+with `terros connect app update` or in **Integrations → Developer**, not in `terros.json`, which accepts only `appId`,
+`repository` and `scripts`.
+
+- **Privacy policy and terms:** for an integration with a third-party vendor, `privacyPolicy` and `termsOfService`
+  are URLs on that vendor's own website, never `terros.com` or another Terros page: the listing describes the
+  vendor's service. For example, the Gaiia integration links `https://gaiia.com/privacy-policy` and
+  `https://gaiia.com/terms`.
+- **Logo:** commit the vendor's official logo as `integrations/<name>/logo.png`, a square PNG like
+  `integrations/gaiia/logo.png` (256×256), so it is versioned with the integration. Uploading it to the app is still
+  a separate step; from the integration's directory run
+  `terros connect app update --appId <appId> --uploadFile uploadAvatarUrl=logo.png`.
