@@ -189,12 +189,7 @@ test('stops on a 429 instead of consuming more of the minute or daily quota', as
   expect(request).toHaveBeenCalledTimes(1)
 })
 
-test('honors the disabled and dry-run switches without writing', async () => {
-  const request = vi.fn()
-  vi.stubGlobal('fetch', request)
-  await syncAppointment(event, fakeClient(), { ...config, disabled: true }, secrets)
-  expect(request).not.toHaveBeenCalled()
-
+test('honors the dry-run switch without writing', async () => {
   const world = installApptoto()
   await syncAppointment(event, fakeClient(), { ...config, dryRun: true }, secrets)
   expect(world.requests.map(({ method }) => method)).toEqual(['GET'])

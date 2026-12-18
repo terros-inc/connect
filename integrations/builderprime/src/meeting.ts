@@ -66,10 +66,6 @@ export async function syncMeeting(
   config: ScriptConfig,
   secrets: Secrets
 ): Promise<void> {
-  if (isOn(config.disabled)) {
-    console.log(`Builder Prime Meeting Sync is disabled, skipping Terros event ${payload.data.id}`)
-    return
-  }
   const baseUrl = toBaseUrl(config.subdomain)
   const apiKey = requireSecret(secrets, 'meetingsApiKey')
   const dryRun = isOn(config.dryRun)

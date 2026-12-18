@@ -14,11 +14,6 @@
           "description": "Apptoto calendar ID for this install. Required. Each install syncs one calendar."
         },
         {
-          "name": "disabled",
-          "type": "boolean",
-          "description": "Kill switch. Enable to make this script do nothing."
-        },
-        {
           "name": "dryRun",
           "type": "boolean",
           "description": "Enable to log the changes this script would make without writing them."
@@ -46,11 +41,6 @@
           "type": "mapping",
           "dataType": "None",
           "description": "Optional. Map participant_confirmed, participant_not_coming and participant_needs_reschedule to Terros account stages. Leave a mapping blank to keep the current stage for that response."
-        },
-        {
-          "name": "disabled",
-          "type": "boolean",
-          "description": "Kill switch. Enable to make this script do nothing."
         },
         {
           "name": "dryRun",

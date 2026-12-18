@@ -40,9 +40,8 @@ The two scripts share these install secrets.
 | `calendarId`            | Sync and Webhook | The ID of the single Apptoto calendar to sync. Use the same value for both scripts.                                                                                                                       |
 | `responseStageMappings` | Webhook only     | Optional mapping from `participant_confirmed`, `participant_not_coming`, and `participant_needs_reschedule` to Terros account stages. Leave a response blank to keep the current stage for that response. |
 | `dryRun`                | Sync and Webhook | Turn on to log the changes the script would make without writing them. Use this to verify configuration before enabling writes.                                                                           |
-| `disabled`              | Sync and Webhook | Kill switch. Turn on to make the script do nothing.                                                                                                                                                       |
 
-Start with `dryRun` on and `disabled` off. Check both scripts' run logs with a representative appointment and response, then turn `dryRun` off to enable writes.
+Start with `dryRun` on. Check both scripts' run logs with a representative appointment and response, then turn `dryRun` off to enable writes.
 
 ## Subscribe Apptoto webhooks
 

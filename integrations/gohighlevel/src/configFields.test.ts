@@ -65,7 +65,6 @@ describe("Acme Solar's placeholder config", () => {
   })
 
   test('keeps running with its switches off', () => {
-    expect(isSwitchOn('disabled', undefined)).toBe(false)
     expect(isSwitchOn('dryRun', acmeConfig.dryRun)).toBe(false)
   })
 
@@ -115,8 +114,8 @@ describe('isSwitchOn', () => {
 
   test('any other text is on, so a typo holds the script back instead of letting it write', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(isSwitchOn('disabled', 'ture')).toBe(true)
-    expect(error).toHaveBeenCalledWith('Config disabled is "ture", expected true or false; treating it as true')
+    expect(isSwitchOn('dryRun', 'ture')).toBe(true)
+    expect(error).toHaveBeenCalledWith('Config dryRun is "ture", expected true or false; treating it as true')
     error.mockRestore()
   })
 })

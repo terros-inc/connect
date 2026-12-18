@@ -73,10 +73,6 @@ export async function syncLead(
   config: ScriptConfig,
   secrets: Secrets
 ): Promise<void> {
-  if (isOn(config.disabled)) {
-    console.log(`Builder Prime Lead Sync is disabled, skipping account ${source.accountId}`)
-    return
-  }
   const baseUrl = toBaseUrl(config.subdomain)
   const stages = splitList(config.leadStages)
   if (stages.length && !stages.includes(source.stageName?.trim().toLowerCase() ?? '')) {

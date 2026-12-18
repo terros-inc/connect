@@ -88,10 +88,6 @@ type ContactResponse = {
 export const handler = wrapConnectHandler<AccountChangeWebhook, void, ScriptConfig>(async (input, client) => {
   const payload = input.context.payload
   const scriptConfig = input.context.config.scriptConfig
-  if (isSwitchOn('disabled', scriptConfig.disabled)) {
-    console.log(`GoHighLevel Account Sync is disabled by config, skipping ${payload.data.id}`)
-    return
-  }
   checkConfig('accountSync', scriptConfig)
   console.log(`Received account ${payload.action} for ${payload.data.id}`)
 

@@ -146,11 +146,10 @@ test('surfaces Builder Prime errors without the secret key', async () => {
   expect((failure as Error).message).not.toContain('example-leads-secret')
 })
 
-test('disabled and dry run write nothing to Builder Prime or Terros', async () => {
+test('dry run writes nothing to Builder Prime or Terros', async () => {
   const requests = installBuilderPrime()
   const terros = fakeTerros({ accountId: webhook.id })
 
-  await syncLead(terros.client, source, undefined, { ...config, disabled: true }, secrets)
   await syncLead(terros.client, source, undefined, { ...config, dryRun: 'true' }, secrets)
 
   expect(requests).toHaveLength(0)

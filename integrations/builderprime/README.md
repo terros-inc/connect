@@ -14,7 +14,7 @@ Secrets:
 - `leadsSecretKey`: the leads API secret key, sent as `secretKey` in the lead body.
 - `meetingsApiKey`: a meetings API key, sent as `x-api-key`. It needs both the `meetings.create` and `meetings.edit` scopes.
 
-Settings, shared by both scripts (see `terros.json` for each description): `subdomain` (required), `disabled`, `dryRun` (test mode: logs the calls it would make and writes nothing), `clientIdResponsePath`, `leadStages`, `leadStatusMappings`, `defaultLeadStatusName`, `defaultLeadSourceName`, `defaultClassName`, `defaultProjectTypeName`, `defaultMeetingTypeId`, `employeeMappings` and `customFieldMappings`. Dropdown values must match Builder Prime's names exactly.
+Settings, shared by both scripts (see `terros.json` for each description): `subdomain` (required), `dryRun` (test mode: logs the calls it would make and writes nothing), `clientIdResponsePath`, `leadStages`, `leadStatusMappings`, `defaultLeadStatusName`, `defaultLeadSourceName`, `defaultClassName`, `defaultProjectTypeName`, `defaultMeetingTypeId`, `employeeMappings` and `customFieldMappings`. Dropdown values must match Builder Prime's names exactly.
 
 ## Lead IDs
 

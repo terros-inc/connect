@@ -24,6 +24,8 @@ Comments explain why, not what.
 
 ## Integrations
 
+Don't give an integration a `disabled` or kill-switch config option that only stops its scripts. Connect runs a script, outgoing or incoming, only while its install is active and that install script is enabled, so those two switches stop it. Options that change what a script does, such as a dry run, are fine.
+
 - [AccuLynx](integrations/acculynx/AGENTS.md) — bidirectional CRM sync
 - [Airtable](integrations/airtable/AGENTS.md) — scheduled Airtable sync
 - [Apptoto](integrations/apptoto/AGENTS.md) — appointment reminder sync

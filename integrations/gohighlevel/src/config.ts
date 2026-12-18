@@ -42,10 +42,10 @@ const onValues = ['true', 'yes', 'on', '1']
 
 /**
  * Config switches arrive as text from the install form. Blank or false is off, true is on, and any other text is
- * treated as on and logged: for disabled that means doing nothing and for dryRun writing nothing, so a typo can only
- * make a script more cautious, never write when the installer meant it to hold back.
+ * treated as on and logged: for dryRun that means writing nothing, so a typo can only make a script more cautious,
+ * never write when the installer meant it to hold back.
  */
-export function isSwitchOn(name: 'disabled' | 'dryRun', value: string | boolean | undefined): boolean {
+export function isSwitchOn(name: keyof RunSwitches, value: string | boolean | undefined): boolean {
   if (typeof value === 'boolean') return value
   const text = (value ?? '').trim().toLowerCase()
   if (offValues.includes(text)) return false
@@ -55,8 +55,6 @@ export function isSwitchOn(name: 'disabled' | 'dryRun', value: string | boolean 
 }
 
 export type RunSwitches = {
-  /** Kill switch: when on the script does nothing. Checked before anything else. */
-  disabled?: string | boolean
   /** When on the script reads and logs what it would write, and writes nothing. */
   dryRun?: string | boolean
 }

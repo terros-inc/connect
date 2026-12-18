@@ -85,10 +85,6 @@ export const handler = wrapConnectHandler<CalendarEventWebhook, void, ScriptConf
   const secrets = input.context.config.secrets as Secrets
   const accessToken = secrets.privateIntegrationToken
 
-  if (isSwitchOn('disabled', scriptConfig.disabled)) {
-    console.log(`GoHighLevel Appointment Sync is disabled by config, skipping Terros event ${payload.data.id}`)
-    return
-  }
   checkConfig('appointmentSync', scriptConfig)
   const dryRun = isSwitchOn('dryRun', scriptConfig.dryRun)
 

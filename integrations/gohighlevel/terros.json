@@ -42,11 +42,6 @@
           "description": "Optional. Terros custom field ID (CF.…) that receives the GoHighLevel opportunity ID. A value not starting with CF. is ignored with a warning."
         },
         {
-          "name": "disabled",
-          "type": "string",
-          "description": "Kill switch. Type true to make this script do nothing. Blank or false: run normally. Any other text, including a typo, counts as true."
-        },
-        {
           "name": "dryRun",
           "type": "string",
           "description": "Type true to log what this script would write without writing anything. Blank or false: run normally. Any other text, including a typo, counts as true."
@@ -79,11 +74,6 @@
           "type": "mapping",
           "dataType": "None",
           "description": "Optional, Opportunity Webhook only. Key: a GoHighLevel pipeline stage ID. Value: a Terros workflow stage ID. Checked before stageMappings and keeps working after the GoHighLevel stage is renamed. Several stage IDs may map to one Terros stage. The stage ID comes from customData.pipeline_stage_id when the workflow sends it, otherwise from the contact's opportunity in GoHighLevel."
-        },
-        {
-          "name": "disabled",
-          "type": "string",
-          "description": "Kill switch. Type true to make this script do nothing. Blank or false: run normally. Any other text, including a typo, counts as true."
         },
         {
           "name": "dryRun",
@@ -124,11 +114,6 @@
           "description": "Optional. Comma-separated emails. Only copied into the alert webhook JSON as recipients; this integration sends no email, so the receiver of alertWebhookUrl must act on them."
         },
         {
-          "name": "disabled",
-          "type": "string",
-          "description": "Kill switch. Type true to make this script do nothing. Blank or false: run normally. Any other text, including a typo, counts as true."
-        },
-        {
           "name": "dryRun",
           "type": "string",
           "description": "Type true to log what this script would write without writing anything. Blank or false: run normally. Any other text, including a typo, counts as true."
@@ -154,11 +139,6 @@
           "name": "calendarId",
           "type": "string",
           "description": "GoHighLevel calendar ID whose appointments are synced. Required."
-        },
-        {
-          "name": "disabled",
-          "type": "string",
-          "description": "Kill switch. Type true to make this script do nothing. Blank or false: run normally. Any other text, including a typo, counts as true."
         },
         {
           "name": "dryRun",

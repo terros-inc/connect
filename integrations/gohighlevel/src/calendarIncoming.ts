@@ -41,10 +41,6 @@ export const handler = wrapConnectHandler<GoHighLevelAppointmentWebhook, void, S
   const payload = input.context.payload
   const appointment = payload.calendar
   const scriptConfig = input.context.config.scriptConfig
-  if (isSwitchOn('disabled', scriptConfig.disabled)) {
-    console.log('GoHighLevel Appointment Webhook is disabled by config, skipping')
-    return
-  }
   checkConfig('appointmentWebhook', scriptConfig)
   const dryRun = isSwitchOn('dryRun', scriptConfig.dryRun)
   const payloadFields = Object.keys(payload).sort().join(', ') || '(none)'
