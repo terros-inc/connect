@@ -38,6 +38,12 @@ Comments explain why, not what.
 - [Terros Mirror](integrations/terros-mirror/README.md) — demo: copies new accounts to a second Terros company
 - [Zoho](integrations/zoho/AGENTS.md) — bidirectional lead sync
 
+### Adding a new integration
+
+1. Create the Connect app record first, before scaffolding `integrations/<name>/`: `terros connect app add --app.name <name>` returns the new `appId`.
+2. Use that real `appId` from the start in `integrations/<name>/terros.json` and anywhere else the code or docs name the app, so the first PR already carries it. Never commit a placeholder `appId` (such as `App.example` or `App.placeholder`) or plan a later PR or step to swap it in.
+3. Add the integration to the hardcoded list in `.github/workflows/publish-integrations.yml` (see [RELEASING.md](RELEASING.md#integrations-publish-integrationsyml)).
+
 ## Testing
 
 Test in proportion to risk: logic, mapping and parsing of external payloads, auth, idempotency and retries, and a regression test with each bug fix.
