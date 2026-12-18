@@ -1,7 +1,7 @@
 {
   "name": "terros",
   "displayName": "Terros",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Search and update your Terros accounts, appointments and tasks, and look up your teams, from Cursor, within what your Terros role allows.",
   "author": {
     "name": "Terros Inc"
@@ -10,6 +10,5 @@
   "repository": "https://github.com/terros-inc/connect",
   "license": "MIT",
   "logo": "https://www.terros.com/brand/terros-icon-blue.png",
-  "keywords": ["terros", "crm", "sales", "field-sales", "mcp"],
-  "mcpServers": "./mcp.json"
+  "keywords": ["terros", "crm", "sales", "field-sales", "mcp"]
 }
