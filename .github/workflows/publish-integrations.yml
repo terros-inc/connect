@@ -22,6 +22,7 @@ on:
           - docusign
           - gaiia
           - gohighlevel
+          - hubspot
           - jobnimbus
           - leadperfection
           - salesforce
