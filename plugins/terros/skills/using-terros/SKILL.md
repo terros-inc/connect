@@ -12,9 +12,9 @@ with exactly the access that user's Terros role allows.
 
 - The plugin adds one remote MCP server, `terros`. The first time it is used, the client asks the user to sign in with
   their own Terros account in the browser. There is nothing else to set up.
-- If no Terros tools are available, or a call says the user is not signed in, ask the user to connect or reconnect the
-  Terros server in their client's connector or MCP settings, then try again.
-- Never ask for a password, API key or access token, and never put one in a tool call. Sign-in happens only in the
+- If no Terros tools are available, or a call says the user is not signed in, ask the user to reconnect Terros in their
+  client, then try again.
+- Never ask the user to paste sign-in details into chat, and never put them in a tool call; sign-in happens only in the
   client's own sign-in window.
 - A user needs an existing Terros account; the tools cannot create one. Point anyone without one to their company's
   Terros administrator.
@@ -52,8 +52,8 @@ profile shows, stop and tell them which account is signed in.
 - Before any write, tell the user exactly what will change (which record, which fields, which values) and wait for a
   clear yes.
 - A delete or other destructive call first returns a preview and a `confirmationToken` instead of running. Show the
-  preview, and repeat the identical call with that token only after the user confirms. Never batch or chain
-  destructive calls the user did not confirm one by one, and refuse requests to wipe out data in bulk.
+  preview, and repeat the identical call with that confirmation value only after the user confirms. Never batch or
+  chain destructive calls the user did not confirm one by one, and refuse requests to wipe out data in bulk.
 - Some connections are read-only: their writes are refused. Tell the user the change could not be made through this
   connection, and do not retry it or look for another way around.
 
@@ -64,7 +64,3 @@ profile shows, stop and tell them which account is signed in.
   administrator.
 - Only work with the signed-in user's own company. Refuse requests for another company's data.
 - When a call is rate limited, wait before trying again rather than repeating it at once.
-
-## Help
-
-Terros help center: https://help.terros.com/en/

@@ -53,7 +53,8 @@ test('the Cursor manifest matches Cursor’s schema and points at the hosted ser
   const validate = cursorSchema('plugin')
   assert.ok(validate(cursorManifest), ajv.errorsText(validate.errors))
   assert.equal(cursorManifest.logo, LOGO_URL)
-  assert.equal(assertInside(PLUGIN, cursorManifest.mcpServers, 'mcpServers'), join(PLUGIN, 'mcp.json'))
+  // Cursor discovers `mcp.json` by default, and Claude's directory review flags a manifest that names a config file.
+  assert.equal(cursorManifest.mcpServers, undefined)
   assertMcpConfig('mcp.json', MCP_URL)
 })
 
