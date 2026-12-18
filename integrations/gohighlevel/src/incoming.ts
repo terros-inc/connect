@@ -30,10 +30,6 @@ type OpportunityWorkflowWebhook = {
 export const handler = wrapConnectHandler<OpportunityWorkflowWebhook, void, ScriptConfig>(async (input, client) => {
   const payload = input.context.payload
   const scriptConfig = input.context.config.scriptConfig
-  if (isSwitchOn('disabled', scriptConfig.disabled)) {
-    console.log('GoHighLevel Opportunity Webhook is disabled by config, skipping')
-    return
-  }
   checkConfig('opportunityWebhook', scriptConfig)
 
   const customDataFields =

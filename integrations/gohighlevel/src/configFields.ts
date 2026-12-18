@@ -83,11 +83,6 @@ export const configFields = {
     description:
       'Optional. Comma-separated emails. Only copied into the alert webhook JSON as recipients; this integration sends no email, so the receiver of alertWebhookUrl must act on them.',
   },
-  disabled: {
-    name: 'disabled',
-    type: 'string',
-    description: `Kill switch. Type true to make this script do nothing. ${switchHelp}`,
-  },
   dryRun: {
     name: 'dryRun',
     type: 'string',
@@ -105,12 +100,11 @@ export const scriptFieldNames = {
     'contactFieldMappings',
     'opportunityStages',
     'opportunityIdFieldId',
-    'disabled',
     'dryRun',
   ],
-  opportunityWebhook: ['locationId', 'stageMappings', 'stageIdMappings', 'disabled', 'dryRun'],
-  appointmentSync: ['locationId', 'calendarId', 'alertWebhookUrl', 'alertRecipients', 'disabled', 'dryRun'],
-  appointmentWebhook: ['locationId', 'calendarId', 'disabled', 'dryRun'],
+  opportunityWebhook: ['locationId', 'stageMappings', 'stageIdMappings', 'dryRun'],
+  appointmentSync: ['locationId', 'calendarId', 'alertWebhookUrl', 'alertRecipients', 'dryRun'],
+  appointmentWebhook: ['locationId', 'calendarId', 'dryRun'],
 } as const satisfies Record<string, readonly FieldName[]>
 
 export type ScriptKey = keyof typeof scriptFieldNames

@@ -18,11 +18,6 @@
           "description": "Internet provider short name after app.gaiia.com/. Required."
         },
         {
-          "name": "disabled",
-          "type": "boolean",
-          "description": "Kill switch. Enable to make this script do nothing."
-        },
-        {
           "name": "dryRun",
           "type": "boolean",
           "description": "Enable to log the link this script would generate without writing it."
@@ -47,11 +42,6 @@
           "type": "mapping",
           "dataType": "None",
           "description": "Optional. Map Gaiia order or account stages to Terros account stages."
-        },
-        {
-          "name": "disabled",
-          "type": "boolean",
-          "description": "Kill switch. Enable to make this script do nothing."
         },
         {
           "name": "dryRun",

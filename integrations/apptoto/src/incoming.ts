@@ -9,7 +9,6 @@ import { type ApptotoEvent, findEvent, isOn, type Secrets } from './apptoto.ts'
 type ScriptConfig = {
   calendarId: string
   responseStageMappings?: Record<string, string>
-  disabled?: boolean | string
   dryRun?: boolean | string
 }
 
@@ -43,10 +42,6 @@ export async function applyWebhook(
   scriptConfig: ScriptConfig,
   secrets: Secrets
 ): Promise<void> {
-  if (isOn(scriptConfig.disabled)) {
-    console.log('Apptoto Appointment Webhook is disabled, skipping')
-    return
-  }
   if (!scriptConfig.calendarId) throw new Error('Apptoto calendarId is required')
 
   if (payload.participant) return applyResponse(payload.participant, client, scriptConfig, secrets)

@@ -405,12 +405,11 @@ test.each([
   ['a confirmation', participantWebhook('confirmed'), currentEvent('confirmed')],
   ['a reschedule', { event: { ...apptotoEvent, ...rescheduled } }, { ...apptotoEvent, ...rescheduled }],
   ['a delete', { event: { ...apptotoEvent, is_deleted: true } }, { ...apptotoEvent, is_deleted: true }],
-])('dry run writes nothing for %s, and the kill switch skips before any lookup', async (_case, payload, current) => {
+])('dry run writes nothing for %s', async (_case, payload, current) => {
   const requests = installApptoto([current])
   const { client, writes } = fakeTerros()
 
   await applyWebhook(payload, client, { ...config, dryRun: 'true' }, secrets)
-  await applyWebhook(payload, client, { ...config, disabled: true }, secrets)
 
   expect(writes).toEqual([])
   expect(requests).toHaveLength(1)

@@ -239,55 +239,6 @@ describe('per-event create cap', () => {
   })
 })
 
-describe('kill switch', () => {
-  test.each([true, 'true', ' TRUE '])('Appointment Sync does nothing when disabled is %j', async (disabled) => {
-    await runSync({ ...config, disabled })
-
-    expect(world.log).toEqual([])
-    expect(world.ghl.appts.size).toBe(0)
-  })
-
-  test('Appointment Sync does nothing on a remove either', async () => {
-    world.addAppt('appt-1', 'contact-1')
-    world.asScript('gohighlevel-appointment-sync')
-
-    await appointmentSync(
-      makeInput(
-        { entity: 'Event', action: 'remove', data: { id: 'Event.1', sourceId: 'appt-1' } },
-        { ...config, disabled: 'true' }
-      )
-    )
-
-    expect(world.log).toEqual([])
-  })
-
-  test('is off by default and for false', async () => {
-    await runSync({ ...config, disabled: 'false' })
-
-    expect(appointmentPosts()).toHaveLength(1)
-  })
-
-  test('Appointment Webhook, Account Sync and Opportunity Webhook honor it', async () => {
-    world.addAppt('appt-1', 'contact-1')
-    world.terros.events.get('Event.1')!.sourceId = 'appt-1'
-
-    await runWebhook(
-      { id: CALENDAR_ID, appointmentId: 'appt-1', status: 'cancelled', selectedTimezone: 'UTC' },
-      { ...config, disabled: 'true' }
-    )
-    await accountHandler(makeInput(world.accountWebhook('Account.1'), { ...config, disabled: 'true' }))
-    await opportunityWebhook(
-      makeInput(
-        { location: { id: LOCATION_ID }, contact_id: 'contact-1', customData: { pipeline_stage: 'Lead' } },
-        { ...config, disabled: 'true' }
-      )
-    )
-
-    expect(world.log).toEqual([])
-    expect(world.terros.events.has('Event.1')).toBe(true)
-  })
-})
-
 describe('dry run', () => {
   test('Appointment Sync logs what it would create and writes nothing', async () => {
     world.terros.accounts.get('Account.1')!.externalLeadId = undefined

@@ -8,7 +8,6 @@ export type Secrets = {
 /** Install settings shared by both scripts; terros.json declares the same keys for each. */
 export type ScriptConfig = {
   subdomain: string
-  disabled?: boolean | string
   dryRun?: boolean | string
   clientIdResponsePath?: string
   leadStages?: string

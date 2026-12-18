@@ -18,11 +18,6 @@
           "description": "Builder Prime subdomain, the part before .builderprime.com (for example acme). Required. A full hostname or URL is accepted."
         },
         {
-          "name": "disabled",
-          "type": "boolean",
-          "description": "Kill switch. Enable to make this script do nothing."
-        },
-        {
           "name": "dryRun",
           "type": "boolean",
           "description": "Test mode. Enable to log the Builder Prime calls this script would make without sending them or saving anything in Terros."
@@ -98,11 +93,6 @@
           "name": "subdomain",
           "type": "string",
           "description": "Builder Prime subdomain, the part before .builderprime.com (for example acme). Required. A full hostname or URL is accepted."
-        },
-        {
-          "name": "disabled",
-          "type": "boolean",
-          "description": "Kill switch. Enable to make this script do nothing."
         },
         {
           "name": "dryRun",

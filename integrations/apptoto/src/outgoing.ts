@@ -3,7 +3,6 @@ import { apptotoRequest, findEvent, isNotFound, isOn, type Secrets } from './app
 
 type ScriptConfig = {
   calendarId: string
-  disabled?: boolean | string
   dryRun?: boolean | string
 }
 
@@ -52,10 +51,6 @@ export async function syncAppointment(
   scriptConfig: ScriptConfig,
   secrets: Secrets
 ): Promise<void> {
-  if (isOn(scriptConfig.disabled)) {
-    console.log(`Apptoto Appointment Sync is disabled, skipping Terros event ${payload.data.id}`)
-    return
-  }
   if (!scriptConfig.calendarId) throw new Error('Apptoto calendarId is required')
 
   const dryRun = isOn(scriptConfig.dryRun)
