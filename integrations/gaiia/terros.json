@@ -18,6 +18,32 @@
           "description": "Internet provider short name after app.gaiia.com/. Required."
         },
         {
+          "name": "orderLinkFieldId",
+          "type": "string",
+          "customFieldAccess": "write",
+          "description": "Required. Terros account text custom field ID (CF.*) that holds the Gaiia order link the agent opens. The script fills it with a prefilled create link and never replaces a resume link already stored there."
+        },
+        {
+          "name": "accountType",
+          "type": "string",
+          "description": "Optional. Gaiia account type slug to preselect, such as residential. Leave blank to let the agent pick."
+        },
+        {
+          "name": "language",
+          "type": "string",
+          "description": "Optional. Language to preselect: en, fr or es. Leave blank to let the agent pick."
+        },
+        {
+          "name": "productTypes",
+          "type": "string",
+          "description": "Optional. Comma-separated Gaiia product types, such as internet,television. Leave blank to let the agent pick."
+        },
+        {
+          "name": "products",
+          "type": "string",
+          "description": "Optional. Comma-separated Gaiia product slugs to preselect. Leave blank to let the agent pick."
+        },
+        {
           "name": "dryRun",
           "type": "boolean",
           "description": "Enable to log the link this script would generate without writing it."
