@@ -184,3 +184,73 @@ test.each([
   else await run
   expect(requests.some((request) => request.path === '/crm/v3/objects/deals')).toBe(false)
 })
+
+// Prevents: the Service Key leaking into a thrown error or the account's externalLeadId, where anyone who can read
+// the account or the run sees it.
+test('a malformed Service Key is refused before any request and a transport failure never echoes the key', async () => {
+  const requests = installHubSpot()
+  const terros = fakeTerros({ accountId: webhook.id })
+  const badKey = 'example-service-key\nX-Injected: 1'
+
+  const refused = syncDeal(terros.client, webhook, config, { serviceKey: badKey })
+  await expect(refused).rejects.toMatchObject({
+    name: 'IntegrationError',
+    message: expect.stringContaining('serviceKey'),
+  })
+  await expect(refused).rejects.not.toMatchObject({ message: expect.stringContaining('example-service-key') })
+  expect(requests).toHaveLength(0)
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_: unknown, init: RequestInit) => {
+      if (init.method === 'GET') return Response.json({ results: [] })
+      const authorization = (init.headers as Record<string, string>).Authorization
+      throw new TypeError(`fetch failed: ${authorization}`, {
+        cause: Object.assign(new Error(`socket hang up ${authorization}`), { code: 'ECONNRESET' }),
+      })
+    })
+  )
+  const failed = await syncDeal(terros.client, webhook, config, secrets).catch((error: Error) => error)
+
+  expect(failed).toMatchObject({ name: 'PermanentError', message: expect.stringContaining('(ECONNRESET)') })
+  const stored = terros.accounts.get(webhook.id)?.externalLeadId
+  expect(stored).toBe('failed:HubSpot POST /crm/v3/objects/deals got no response (ECONNRESET)')
+  for (const leaked of [JSON.stringify(logs), stored, String(failed), String((failed as Error).cause)]) {
+    expect(leaked).not.toContain('example-service-key')
+  }
+})
+
+// Prevents: a retried claim release erasing the claim or deal ID of a delivery that ran after the first clear landed.
+test('a release whose response was lost never clears a newer delivery claim', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout'] })
+  installHubSpot(() => Response.json({ status: 'error', message: 'Property values were not valid' }, { status: 400 }))
+  const terros = fakeTerros({ accountId: webhook.id })
+  // The clear is saved but its response is lost, and another delivery links the account before the retry.
+  const update = vi.mocked(terros.client.account.update)
+  const save = update.getMockImplementation()!
+  update.mockImplementationOnce(save).mockImplementationOnce(async (input) => {
+    await save(input)
+    terros.accounts.set(webhook.id, { accountId: webhook.id, externalLeadId: '18000000099' })
+    throw new Error('socket hang up')
+  })
+
+  const run = expect(syncDeal(terros.client, webhook, config, secrets)).rejects.toMatchObject({
+    name: 'IntegrationError',
+  })
+  await vi.runAllTimersAsync()
+  await run
+
+  expect(terros.accounts.get(webhook.id)?.externalLeadId).toBe('18000000099')
+})
+
+// Prevents: an account with an empty externalLeadId failing on every update with a bare Conflict nobody can act on.
+test('an empty stored externalLeadId asks the operator to clear it', async () => {
+  const requests = installHubSpot()
+  const terros = fakeTerros({ accountId: webhook.id, externalLeadId: '' })
+
+  await expect(syncDeal(terros.client, webhook, config, secrets)).rejects.toMatchObject({
+    name: 'PermanentError',
+    message: expect.stringContaining('Clear it (send null to /account/update)'),
+  })
+  expect(requests.some((request) => request.path === '/crm/v3/objects/deals')).toBe(false)
+})

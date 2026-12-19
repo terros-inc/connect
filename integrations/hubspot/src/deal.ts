@@ -45,6 +45,13 @@ export async function syncDeal(
     throw new IntegrationError('triggerStages, pipeline and dealstage are required in the HubSpot Deal Sync settings')
   }
   if (!serviceKey) throw new IntegrationError('HubSpot serviceKey is required in the install secrets')
+  // fetch rejects a header holding whitespace or control characters with an error that quotes the header, key included.
+  if (!/^[\x21-\x7e]+$/.test(serviceKey)) {
+    throw new IntegrationError(
+      'HubSpot serviceKey contains spaces, line breaks or other characters a Service Key never has. Copy the key ' +
+        'from HubSpot again and paste it into the install secret on its own.'
+    )
+  }
 
   const stage = account.workflowState
   const inTriggerStage = [stage?.stageName, stage?.stageId].some(
@@ -120,10 +127,11 @@ async function createDeal(
     body = await hubSpotRequest(serviceKey, 'POST', '/crm/v3/objects/deals', { properties })
   } catch (error) {
     if (statusOf(error) < 500) {
-      await saveExternalLeadId(terros, accountId, null)
+      await releaseClaim(terros, accountId, claim)
       throw error
     }
-    const reason = error instanceof Error ? error.message : String(error)
+    // hubSpotRequest builds every message it throws, so this holds no transport detail or credential.
+    const reason = error instanceof Error ? error.message : 'unknown failure'
     await saveExternalLeadId(terros, accountId, `${FAILED_PREFIX}${reason.slice(0, 200)}`)
     throw new PermanentError(
       `HubSpot did not confirm a deal for account ${accountId}: ${reason}. Its externalLeadId now starts with ` +
@@ -158,20 +166,42 @@ async function claimAccount(terros: Terros, accountId: AccountId, claim: string)
     })
     if (account.externalLeadId === claim) return true
     if (account.externalLeadId) return false
+    // The claim only checks that the attribute exists, so a stored empty value would block every claim for good.
+    if (account.externalLeadId === '') {
+      throw new PermanentError(
+        `Account ${accountId} has an empty externalLeadId that keeps HubSpot Deal Sync from claiming it, so it never ` +
+          'gets a deal. Clear it (send null to /account/update) to send the account.'
+      )
+    }
     throw error
   }
 }
 
 // A lost write here would leave the claim in place and the deal unlinked, so it is retried before giving up.
-async function saveExternalLeadId(terros: Terros, accountId: AccountId, externalLeadId: string | null): Promise<void> {
+async function saveExternalLeadId(terros: Terros, accountId: AccountId, externalLeadId: string): Promise<void> {
+  await retryWrite(`Could not save externalLeadId ${externalLeadId} on account ${accountId}`, () =>
+    terros.account.update({ account: { accountId, externalLeadId } })
+  )
+}
+
+// Clears this delivery's claim. A clear that was saved but whose response was lost frees the account for another
+// delivery, so each attempt rereads the account and never clears a claim or deal ID that is not this delivery's.
+async function releaseClaim(terros: Terros, accountId: AccountId, claim: string): Promise<void> {
+  await retryWrite(`Could not clear externalLeadId ${claim} on account ${accountId}`, async () => {
+    const { account } = await terros.account.get({ accountId })
+    if (account.externalLeadId === claim) {
+      await terros.account.update({ account: { accountId, externalLeadId: null } })
+    }
+  })
+}
+
+async function retryWrite(failure: string, write: () => Promise<unknown>): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
-      await terros.account.update({ account: { accountId, externalLeadId } })
+      await write()
       return
     } catch (cause) {
-      if (attempt === 3) {
-        throw new PermanentError(`Could not save externalLeadId ${externalLeadId} on account ${accountId}`, { cause })
-      }
+      if (attempt === 3) throw new PermanentError(failure, { cause })
       await new Promise((resolve) => setTimeout(resolve, attempt * 1000))
     }
   }
@@ -250,11 +280,19 @@ function readField(account: AccountWebhookData, field: string): string | undefin
  * it; any other refusal needs the install or the data fixed. The Authorization header is never logged.
  */
 async function hubSpotRequest(serviceKey: string, method: 'GET' | 'POST', path: string, body?: unknown) {
-  const response = await fetch(`${HUBSPOT_API}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
+  const endpoint = `HubSpot ${method} ${path.split('?')[0]}`
+  let response: Response
+  try {
+    response = await fetch(`${HUBSPOT_API}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch (error) {
+    // A transport error's message and cause can quote the request headers, so only a bare error code is kept.
+    const code = isRecord(error) && isRecord(error.cause) ? error.cause.code : undefined
+    throw new Error(`${endpoint} got no response${typeof code === 'string' && /^\w+$/.test(code) ? ` (${code})` : ''}`)
+  }
   const raw = await response.text()
   let parsed: unknown
   try {
@@ -265,7 +303,7 @@ async function hubSpotRequest(serviceKey: string, method: 'GET' | 'POST', path: 
   if (response.ok) return parsed
 
   const reason = isRecord(parsed) ? text(parsed.message)?.slice(0, 300) : undefined
-  const message = `HubSpot ${method} ${path.split('?')[0]} failed with ${response.status}${reason ? `: ${reason}` : ''}`
+  const message = `${endpoint} failed with ${response.status}${reason ? `: ${reason}` : ''}`
   const Failure = response.status === 429 || response.status >= 500 ? Error : IntegrationError
   throw Object.assign(new Failure(message), { status: response.status })
 }
