@@ -1,11 +1,11 @@
 # Gaiia
 
-Gaiia is intended to hand a Terros account to Gaiia's order flow and sync order and account progress back to
+Gaiia hands a Terros account to Gaiia's order flow and is intended to sync order and account progress back to
 Terros.
 
-The integration is not ready for production use yet. Its order-link and webhook handlers are currently placeholders:
-they do not generate links, process webhooks, or sync records. The setup and sync behavior below describe what will
-be available after implementation is complete.
+**Gaiia Order Link** is available. **Gaiia Order Webhook** is still a placeholder: it does not process webhooks or
+sync records yet. The webhook steps and the sync section below describe what will be available after it is
+implemented.
 
 ## Setup
 
@@ -13,20 +13,35 @@ be available after implementation is complete.
    `https://app.gaiia.com/<slug>/orders/active/create`, the value between `app.gaiia.com/` and `/orders` is the slug.
 2. Set `slug` to that same value on both **Gaiia Order Link** and **Gaiia Order Webhook**. Enter only the slug, not
    the full URL.
-3. Add a strong shared secret named `webhookSecret` to the install secrets for **Gaiia Order Webhook**.
-4. Copy the incoming URL for **Gaiia Order Webhook** from the Terros install. In Gaiia Admin, open **Webhooks** and
+3. Create a text custom field on accounts for the Gaiia order link and pick it as `orderLinkFieldId` on **Gaiia Order
+   Link**. Agents open the order from this field. Let nothing else write to it.
+4. Optionally set install defaults on **Gaiia Order Link**: `accountType` (such as `residential`), `language` (`en`,
+   `fr` or `es`), `productTypes` (comma-separated, such as `internet,television`) and `products` (comma-separated
+   product slugs). Leave one blank to let the agent pick in Gaiia.
+5. Add a strong shared secret named `webhookSecret` to the install secrets for **Gaiia Order Webhook**.
+6. Copy the incoming URL for **Gaiia Order Webhook** from the Terros install. In Gaiia Admin, open **Webhooks** and
    register that HTTPS URL with the same shared secret. Once the handler is implemented, it will use the secret to
    verify Gaiia's `X-Gaiia-Webhook-Signature` header.
-5. Optionally configure `stageMappings` on **Gaiia Order Webhook** to map Gaiia order or account statuses to Terros
+7. Optionally configure `stageMappings` on **Gaiia Order Webhook** to map Gaiia order or account statuses to Terros
    account stages.
 
-Do not activate this integration for production traffic until the handlers are implemented.
+Turn on `dryRun` to see the link in the script logs without writing it to the account.
 
-## Intended handoff
+## Handoff
 
-After implementation, **Gaiia Order Link** will build a prefilled link to
-`https://app.gaiia.com/<slug>/orders/active/create` from the Terros account. Opening the link will let an agent review
-and continue the order in Gaiia. The handoff will not create a lead or order through Gaiia's API.
+When an account is added or updated, **Gaiia Order Link** builds a link to
+`https://app.gaiia.com/<slug>/orders/active/create` and stores it in the order link field. The agent, signed in to
+Gaiia, opens it to start an order with these details filled in:
+
+- the resident's email, first and last name, and mobile phone, or the homeowner's when the account has no resident
+  contact details;
+- the account address, which lets Gaiia check availability right away;
+- the Terros account ID, in the order metadata; and
+- the install defaults above, when set.
+
+The link creates nothing in Gaiia by itself, and Terros calls no Gaiia API for it. Values the account does not have
+are left out. Once the field holds anything other than a Gaiia create link, such as an order's resume link, the script
+leaves it alone, so clicking again resumes the same order.
 
 ## Intended sync
 

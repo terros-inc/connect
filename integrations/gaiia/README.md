@@ -1,6 +1,6 @@
 # Gaiia Connect app
 
-This package scaffolds the Gaiia Connect app's order-link and webhook handlers. Handler behavior is intentionally left for later implementation.
+This package holds the Gaiia Connect app's order-link and webhook handlers. The order link (`src/outgoing.ts`) is implemented; the webhook (`src/incoming.ts`) is still a placeholder.
 
 ## Integration flow
 
@@ -10,7 +10,7 @@ The official handoff URL has this shape:
 https://app.gaiia.com/<slug>/orders/active/create?<parameters>
 ```
 
-The prefilled URL is built locally from data already available to the signed-in agent. The platform holds no Gaiia API key for this link. Register the incoming HTTPS webhook in Gaiia Admin → Webhooks; later implementation will verify the `X-Gaiia-Webhook-Signature` header with the configured shared secret.
+The prefilled URL is built locally from the stored Terros account and written to the account custom field named by `orderLinkFieldId`. The platform holds no Gaiia API key for this link. Register the incoming HTTPS webhook in Gaiia Admin → Webhooks; later implementation will verify the `X-Gaiia-Webhook-Signature` header with the configured shared secret.
 
 ## Marketplace listing
 
