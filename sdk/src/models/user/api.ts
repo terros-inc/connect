@@ -29,9 +29,9 @@ export type UserListInput = {
 export type UserListSuccess = ApiSuccess<{
   users: SmallUser[]
   /** Number of users matching the request across all pages. */
-  total: number
+  total?: number
   /** True when this response contains fewer users than `total`. Follow `cursor` when it is present. */
-  truncated: boolean
+  truncated?: boolean
   /** Pass this value to the next request. Its absence means paging is complete. */
   cursor?: UserId
 }>

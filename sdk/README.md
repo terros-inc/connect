@@ -45,7 +45,8 @@ A failed call throws. When the API answers with an error, the thrown error's `na
 Constructor options: `apiKey`, `authType` (`ApiKey`, the default, or `ConnectKey`), `baseUrl` and `impersonateUserId`. With no `apiKey`, the client uses the key from the environment (below), then the CLI's saved sign-in.
 
 `client.user.list` returns one page of users. Pass its `cursor` to the next call with the same filters until the
-response has no cursor; `truncated` only says that the current page contains fewer users than `total`:
+response has no cursor. `total` and `truncated` are optional. When present, `truncated` only says that the current
+page contains fewer users than `total`:
 
 ```ts
 const users: SmallUser[] = []
