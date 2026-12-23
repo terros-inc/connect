@@ -78,6 +78,15 @@
       "authSchema": {
         "webhookSecret": "Shared secret used to verify X-Gaiia-Webhook-Signature"
       },
+      "incomingAuth": {
+        "method": "hmacSha256",
+        "header": "x-gaiia-webhook-signature",
+        "secret": "webhookSecret",
+        "encoding": "hex",
+        "signedPayload": "timestampDotRawBody",
+        "signatureKey": "v1",
+        "timestamp": { "key": "t", "unit": "seconds", "toleranceSeconds": 300 }
+      },
       "permissions": ["account:list", "account:save"],
       "slug": "gaiia-order-webhook"
     }

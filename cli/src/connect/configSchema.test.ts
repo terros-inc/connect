@@ -182,6 +182,64 @@ it('preserves exact, case-sensitive select option values', () => {
   expect(result.type === 'select' && result.options).toEqual(options)
 })
 
+const hmacAuth = {
+  method: 'hmacSha256',
+  header: 'x-example-signature',
+  secret: 'signingSecret',
+  encoding: 'hex',
+  signedPayload: 'timestampDotRawBody',
+  signatureKey: 'v1',
+  timestamp: { key: 't', unit: 'seconds', toleranceSeconds: 300 },
+}
+
+it('keeps incomingAuth so publish sends it', () => {
+  const config = ConnectConfig.parse({ appId: 'App.example', scripts: [incomingScript(hmacAuth)] })
+
+  expect(config.scripts[0]).toMatchObject({ incomingAuth: hmacAuth })
+})
+
+it.each([
+  {
+    name: 'a secret missing from authSchema',
+    script: incomingScript({ ...hmacAuth, secret: 'otherSecret' }),
+    message: 'incomingAuth.secret must name a secret in authSchema; "otherSecret" is not there',
+  },
+  {
+    name: 'a mapping secret',
+    script: incomingScript(hmacAuth, { signingSecret: { description: 'Per-region keys', mapping: true } }),
+    message: 'incomingAuth.secret must name a plain secret; "signingSecret" is a mapping',
+  },
+  {
+    name: 'a timestamped payload without a timestamp',
+    script: incomingScript({ ...hmacAuth, timestamp: undefined }),
+    message: 'timestamp is set exactly when signedPayload is timestampDotRawBody',
+  },
+  {
+    name: 'a timestamp without signatureKey',
+    script: incomingScript({ ...hmacAuth, signatureKey: undefined }),
+    message: 'A timestamp needs signatureKey',
+  },
+  {
+    name: 'a timestamp key equal to signatureKey',
+    script: incomingScript({ ...hmacAuth, timestamp: { ...hmacAuth.timestamp, key: 'v1' } }),
+    message: 'The timestamp key must differ from signatureKey',
+  },
+  {
+    name: 'a header pattern other than a trailing {number}',
+    script: incomingScript({ ...hmacAuth, header: 'x-{number}-signature' }),
+    message: 'Use a lowercase HTTP header name, optionally ending in {number}',
+  },
+])('rejects incomingAuth with $name', ({ script, message }) => {
+  const result = ConnectConfig.safeParse({ appId: 'App.example', scripts: [script] })
+
+  expect(result.error?.issues).toContainEqual(expect.objectContaining({ message }))
+})
+
+function incomingScript(incomingAuth: object, authSchema: object = { signingSecret: 'Signing secret' }): object {
+  const script = { name: 'Webhook', entrypoint: 'src/incoming.ts', type: 'incoming', configSchema: [], permissions: [] }
+  return { ...script, authSchema, incomingAuth }
+}
+
 function parseConfigField(field: object): ReturnType<typeof ConnectConfig.safeParse> {
   return parseConfigFields([field])
 }

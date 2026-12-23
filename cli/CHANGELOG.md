@@ -4,6 +4,12 @@ Release notes for `@terros-inc/cli`. Each version's entry is its release notes.
 
 ## Unreleased
 
+### New: incoming scripts can declare how Terros authenticates their webhooks
+
+An incoming script in `terros.json` can set `incomingAuth`: `apiKey`, a `sharedSecret` header, or an `hmacSha256`
+signature over the raw body or `<timestamp>.<raw body>`. Its `secret` must name a plain (non-mapping) secret in the
+script's `authSchema`. Before, `terros connect publish` dropped the field.
+
 ### Changed: CLI errors have stable codes and distinct exit statuses
 
 API validation, not-found, forbidden and other failures now print structured JSON on standard error with stable

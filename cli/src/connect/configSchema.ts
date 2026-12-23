@@ -133,10 +133,106 @@ export const UnsavedScriptBase = z.object({
   }),
 })
 
-export const UnsavedIncomingScript = z.object({
-  ...UnsavedScriptBase.shape,
-  type: ScriptType.extract(['incoming']),
+const HEADER_NAME_PATTERN = /^[a-z][a-z0-9-]{0,62}[a-z0-9-]$/
+const IncomingAuthHeaderName = z
+  .string()
+  .regex(HEADER_NAME_PATTERN, { error: 'Use a lowercase HTTP header name of 2 to 64 letters, digits and hyphens' })
+const IncomingAuthSignatureHeader = z
+  .string()
+  .refine((header) => HEADER_NAME_PATTERN.test(header.replace(/\{number\}$/, '')), {
+    error: 'Use a lowercase HTTP header name, optionally ending in {number}',
+  })
+const IncomingAuthSecretName = z.string().min(1).meta({
+  description: "Name of the install secret holding the credential. The script's authSchema must declare it.",
 })
+const IncomingAuthKey = z.string().regex(/^[A-Za-z0-9_]{1,16}$/)
+
+// Mirrors the server's incomingAuth schema: publish sends only what ConnectConfig.parse keeps.
+export const IncomingAuth = z
+  .discriminatedUnion('method', [
+    z.object({
+      method: z.literal('apiKey').meta({ description: 'A Terros API key of a user in the installing company.' }),
+    }),
+    z.object({
+      method: z.literal('sharedSecret').meta({ description: 'A header whose whole value is the install secret.' }),
+      header: IncomingAuthHeaderName,
+      secret: IncomingAuthSecretName,
+    }),
+    z.object({
+      method: z.literal('hmacSha256').meta({ description: 'An HMAC-SHA256 signature made with the install secret.' }),
+      header: IncomingAuthSignatureHeader,
+      secret: IncomingAuthSecretName,
+      encoding: z.enum(['hex', 'base64']),
+      signedPayload: z.enum(['rawBody', 'timestampDotRawBody']).meta({
+        description: 'The exact received body, or `<timestamp>.<body>` with the timestamp from the header.',
+      }),
+      signatureKey: IncomingAuthKey.optional().meta({
+        description:
+          'Set when the header is comma-separated `key=value` parts, such as `v1` in `t=…,v1=…`. Unset, the whole value is one signature.',
+      }),
+      timestamp: z
+        .object({
+          key: IncomingAuthKey,
+          unit: z.enum(['seconds', 'milliseconds']),
+          toleranceSeconds: z.int().min(1).max(3600),
+        })
+        .optional()
+        .meta({ description: 'The signed timestamp part of the header, and how far it may be from now.' }),
+    }),
+  ])
+  .superRefine((auth, context) => {
+    if (auth.method !== 'hmacSha256') return
+    const timestamped = auth.signedPayload === 'timestampDotRawBody'
+    if (timestamped !== (auth.timestamp !== undefined)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['timestamp'],
+        message: 'timestamp is set exactly when signedPayload is timestampDotRawBody',
+      })
+    }
+    if (auth.timestamp !== undefined && auth.signatureKey === undefined) {
+      context.addIssue({ code: 'custom', path: ['signatureKey'], message: 'A timestamp needs signatureKey' })
+    }
+    if (auth.timestamp !== undefined && auth.timestamp.key === auth.signatureKey) {
+      context.addIssue({
+        code: 'custom',
+        path: ['timestamp', 'key'],
+        message: 'The timestamp key must differ from signatureKey',
+      })
+    }
+  })
+  .meta({
+    description:
+      'How Terros authenticates a request to this incoming script before running it. Omitted, a Terros API key.',
+  })
+
+export const UnsavedIncomingScript = z
+  .object({
+    ...UnsavedScriptBase.shape,
+    type: ScriptType.extract(['incoming']),
+    incomingAuth: IncomingAuth.optional(),
+  })
+  .superRefine((script, context) => {
+    const auth = script.incomingAuth
+    if (auth === undefined || auth.method === 'apiKey') return
+    if (!Object.hasOwn(script.authSchema, auth.secret)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['incomingAuth', 'secret'],
+        message: `incomingAuth.secret must name a secret in authSchema; "${auth.secret}" is not there`,
+      })
+      return
+    }
+    // A mapping secret is stored as a record of values, not the one string a credential is checked against.
+    const field = script.authSchema[auth.secret]
+    if (typeof field === 'object' && field.mapping === true) {
+      context.addIssue({
+        code: 'custom',
+        path: ['incomingAuth', 'secret'],
+        message: `incomingAuth.secret must name a plain secret; "${auth.secret}" is a mapping`,
+      })
+    }
+  })
 
 export const UnsavedOutgoingScript = z.object({
   ...UnsavedScriptBase.shape,

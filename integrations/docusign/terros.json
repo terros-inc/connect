@@ -76,7 +76,16 @@
       "entrypoint": "src/incoming.ts",
       "type": "incoming",
       "configSchema": [],
-      "authSchema": {},
+      "authSchema": {
+        "docusignHmacSecret": "Docusign Connect HMAC key used to verify X-DocuSign-Signature-N"
+      },
+      "incomingAuth": {
+        "method": "hmacSha256",
+        "header": "x-docusign-signature-{number}",
+        "secret": "docusignHmacSecret",
+        "encoding": "base64",
+        "signedPayload": "rawBody"
+      },
       "permissions": ["account:list", "account:save"],
       "slug": "docusign-webhook"
     }

@@ -434,6 +434,99 @@
               "type": {
                 "type": "string",
                 "enum": ["incoming"]
+              },
+              "incomingAuth": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "method": {
+                        "type": "string",
+                        "const": "apiKey",
+                        "description": "A Terros API key of a user in the installing company."
+                      }
+                    },
+                    "required": ["method"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "method": {
+                        "type": "string",
+                        "const": "sharedSecret",
+                        "description": "A header whose whole value is the install secret."
+                      },
+                      "header": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}[a-z0-9-]$"
+                      },
+                      "secret": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Name of the install secret holding the credential. The script's authSchema must declare it."
+                      }
+                    },
+                    "required": ["method", "header", "secret"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "method": {
+                        "type": "string",
+                        "const": "hmacSha256",
+                        "description": "An HMAC-SHA256 signature made with the install secret."
+                      },
+                      "header": {
+                        "type": "string"
+                      },
+                      "secret": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Name of the install secret holding the credential. The script's authSchema must declare it."
+                      },
+                      "encoding": {
+                        "type": "string",
+                        "enum": ["hex", "base64"]
+                      },
+                      "signedPayload": {
+                        "type": "string",
+                        "enum": ["rawBody", "timestampDotRawBody"],
+                        "description": "The exact received body, or `<timestamp>.<body>` with the timestamp from the header."
+                      },
+                      "signatureKey": {
+                        "description": "Set when the header is comma-separated `key=value` parts, such as `v1` in `t=…,v1=…`. Unset, the whole value is one signature.",
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_]{1,16}$"
+                      },
+                      "timestamp": {
+                        "description": "The signed timestamp part of the header, and how far it may be from now.",
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_]{1,16}$"
+                          },
+                          "unit": {
+                            "type": "string",
+                            "enum": ["seconds", "milliseconds"]
+                          },
+                          "toleranceSeconds": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 3600
+                          }
+                        },
+                        "required": ["key", "unit", "toleranceSeconds"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": ["method", "header", "secret", "encoding", "signedPayload"],
+                    "additionalProperties": false
+                  }
+                ],
+                "description": "How Terros authenticates a request to this incoming script before running it. Omitted, a Terros API key."
               }
             },
             "required": ["name", "entrypoint", "configSchema", "authSchema", "permissions", "type"],
