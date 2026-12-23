@@ -20,8 +20,8 @@ implemented.
    product slugs). Leave one blank to let the agent pick in Gaiia.
 5. Add a strong shared secret named `webhookSecret` to the install secrets for **Gaiia Order Webhook**.
 6. Copy the incoming URL for **Gaiia Order Webhook** from the Terros install. In Gaiia Admin, open **Webhooks** and
-   register that HTTPS URL with the same shared secret. Once the handler is implemented, it will use the secret to
-   verify Gaiia's `X-Gaiia-Webhook-Signature` header.
+   register that HTTPS URL with the same shared secret. Terros checks Gaiia's `X-Gaiia-Webhook-Signature` header with
+   the secret and refuses a delivery whose signature is missing, wrong or expired before the script runs.
 7. Optionally configure `stageMappings` on **Gaiia Order Webhook** to map Gaiia order or account statuses to Terros
    account stages.
 
