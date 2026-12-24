@@ -99,8 +99,8 @@ describe('once per account and stage', () => {
     await sendAlert(terros.client, enters('S.sold', 'Sold'), config, secrets)
 
     expect(requests.map((request) => request.body.text)).toEqual([
-      '*Sam Setter* moved *Acme Corp* to *Appointment Set*',
-      '*Sam Setter* moved *Acme Corp* to *Sold*',
+      '*Acme Corp* reached *Appointment Set* (owner: Sam Setter)',
+      '*Acme Corp* reached *Sold* (owner: Sam Setter)',
     ])
     expect(terros.accounts.get(webhook.id)?.customFields?.[FIELD]).toBe('S.set,S.sold')
   })
@@ -177,17 +177,30 @@ describe('when Slack does not take the message', () => {
 
   // Prevents: the webhook URL, which is the credential, appearing in a run's error output when the network fails.
   test('a network failure keeps the webhook URL out of the error', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        throw Object.assign(new TypeError(`fetch failed for ${WEBHOOK_URL}`), { cause: { code: 'ECONNRESET' } })
-      })
-    )
+    stubNetworkFailure()
     const terros = fakeTerros(stored())
 
     const failure = await failureOf(sendAlert(terros.client, webhook, config, secrets))
 
-    expect(failure?.message).toBe('Slack got no response (ECONNRESET)')
+    expect(failure?.message).toContain('Slack got no response (ECONNRESET)')
+    expect(failure?.message).not.toContain(WEBHOOK_URL)
+  })
+
+  // Prevents: a lost reply releasing the stage, so the retry posts an alert Slack may already have shown (the ask is one
+  // alert per account and stage).
+  test('with no answer from Slack the stage stays marked and a retry posts nothing', async () => {
+    stubNetworkFailure()
+    const terros = fakeTerros(stored())
+
+    const failure = await failureOf(sendAlert(terros.client, webhook, config, secrets))
+
+    expect(failure).toBeInstanceOf(PermanentError)
+    expect(terros.accounts.get(webhook.id)?.customFields?.[FIELD]).toBe('S.set')
+
+    vi.unstubAllGlobals()
+    const requests = installSlack()
+    await sendAlert(terros.client, webhook, config, secrets)
+    expect(requests).toHaveLength(0)
   })
 
   // Prevents: a stage silently staying marked as sent after Slack refused it, with nobody told how to alert it.
@@ -207,6 +220,15 @@ describe('when Slack does not take the message', () => {
     expect(failure?.message).toContain('Remove S.set from the field to alert it')
   })
 })
+
+function stubNetworkFailure(): void {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      throw Object.assign(new TypeError(`fetch failed for ${WEBHOOK_URL}`), { cause: { code: 'ECONNRESET' } })
+    })
+  )
+}
 
 describe('the message', () => {
   // The ask: a message with rep, account, stage and optional fields that the customer can configure.
@@ -252,7 +274,7 @@ describe('the message', () => {
       secrets
     )
 
-    expect(requests[0]?.body.text).toBe('*Sam Setter* moved *Acme Corp* to *Appointment Set*\nRoof: Tile, Metal')
+    expect(requests[0]?.body.text).toBe('*Acme Corp* reached *Appointment Set* (owner: Sam Setter)\nRoof: Tile, Metal')
   })
 
   // Prevents: a homeowner's name such as <!channel> pinging the whole channel, or a link posing as the account.
@@ -264,7 +286,7 @@ describe('the message', () => {
     await sendAlert(terros.client, hostile, config, secrets)
 
     expect(requests[0]?.body.text).toBe(
-      '*Sam Setter* moved *&lt;!channel&gt; &lt;https://example.test|Pay now&gt; &amp; co* to *Appointment Set*'
+      '*&lt;!channel&gt; &lt;https://example.test|Pay now&gt; &amp; co* reached *Appointment Set* (owner: Sam Setter)'
     )
   })
 
@@ -275,7 +297,7 @@ describe('the message', () => {
 
     await sendAlert(terros.client, { ...webhook, owner: undefined }, config, secrets)
 
-    expect(requests[0]?.body.text).toBe('*No rep* moved *Acme Corp* to *Appointment Set*')
+    expect(requests[0]?.body.text).toBe('*Acme Corp* reached *Appointment Set* (owner: No rep)')
   })
 })
 
@@ -288,7 +310,7 @@ test('dryRun logs the message and posts and saves nothing, with or without a web
 
   expect(requests).toHaveLength(0)
   expect(terros.client.account.update).not.toHaveBeenCalled()
-  expect(logs.join('\n')).toContain('*Sam Setter* moved *Acme Corp* to *Appointment Set*')
+  expect(logs.join('\n')).toContain('*Acme Corp* reached *Appointment Set* (owner: Sam Setter)')
 })
 
 describe('install settings', () => {

@@ -21,7 +21,7 @@ The message is `messageTemplate`, then one `Label: value` line for each of your 
 
 - `triggerStages` (required): comma-separated Terros stage names or stage IDs, for example `Appointment Set, Sold`. Case is ignored.
 - `sentStagesFieldId` (required): the ID of the text custom field from step 2.
-- `messageTemplate` (optional): the first line of the message. Default: `*{rep}* moved *{account}* to *{stage}*`. Placeholders:
+- `messageTemplate` (optional): the first line of the message. Default: `*{account}* reached *{stage}* (owner: {rep})`. Placeholders:
   - `{rep}`: the account owner's name, else their email, else `No rep`
   - `{account}`: the business name, else the resident's name, else the address
   - `{stage}`: the stage name
@@ -34,8 +34,9 @@ The message is `messageTemplate`, then one `Label: value` line for each of your 
 
 ## When an alert is not posted
 
-- Slack answered with a rate limit or a server error, or did not answer: the run fails and Terros tries again, and the stage is not marked as announced until Slack takes the message.
+- Slack answered with a rate limit or a server error: the run fails and Terros tries again, and the stage is not marked as announced until Slack takes the message.
 - Slack refused the message, for example `no_service` for a deleted webhook, `invalid_token` or `channel_is_archived`: the run fails with Slack's reason and is not retried. Create a new webhook, update the `webhookUrl` secret, and move the account into the stage again.
+- Slack gave no answer (a dropped connection): the run fails and is not retried, because Slack may already have posted the alert, so the stage stays marked as sent. Check the channel; if the alert is missing, remove that stage ID from the sent-stages field and move the account into the stage again.
 - The sent-stages field holds something that is not a list of stage IDs: the script never overwrites it and fails the run. Clear the field, or point `sentStagesFieldId` at a field only this app uses.
 - The run fails saying the field could not be saved: the install needs write access to the field, and the company's `Feature:AccountUpdateAtomicPatch` must be on. Nothing is posted until the field can be saved.
 - To announce a stage again for one account, remove that stage's ID from its sent-stages field.

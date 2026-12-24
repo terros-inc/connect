@@ -21,7 +21,8 @@ export type Secrets = { webhookUrl?: string }
 
 type Terros = Pick<TerrosClient, 'account'>
 
-const DEFAULT_TEMPLATE = '*{rep}* moved *{account}* to *{stage}*'
+// The webhook names the account's owner, not who moved it, so the default credits only what it knows.
+const DEFAULT_TEMPLATE = '*{account}* reached *{stage}* (owner: {rep})'
 // An incoming webhook URL is its own credential. Refusing other hosts keeps account data from going anywhere else if
 // the secret is mistyped or replaced.
 const WEBHOOK_PREFIX = 'https://hooks.slack.com/'
@@ -84,7 +85,9 @@ export async function sendAlert(
   try {
     await postToSlack(webhookUrl!, message)
   } catch (error) {
-    // Slack did not take the message, so the stage goes back to unalerted for the retry or the next entry.
+    // With no answer from Slack the post may have landed, so the stage stays marked: a retry would risk a second alert.
+    if (error instanceof NoAnswerError) throw error
+    // Slack refused the message, so the stage goes back to unalerted for the retry or the next entry.
     await releaseStage(terros, account.id, fieldIdTyped, stage.stageId, error)
     throw error
   }
@@ -235,9 +238,17 @@ function readField(account: AccountWebhookData, field: string): string | undefin
   return text(value)
 }
 
+// Permanent so Connect does not retry it: a retry would find the stage marked and skip it anyway, and a run that
+// shows as failed tells the install owner the alert may be missing.
+class NoAnswerError extends PermanentError {
+  constructor(reason: string) {
+    super(`${reason}; the alert may or may not have been posted, so its stage stays marked as sent.`)
+  }
+}
+
 /**
  * Posts the message. Slack answers 200 `ok` on success. A rate limit or server error throws a plain Error so Connect
- * retries it; any other refusal (a revoked webhook, an archived channel) needs the install fixed. The URL is a
+ * retries it, and a missing answer throws a NoAnswerError; any other refusal (a revoked webhook, an archived channel) needs the install fixed. The URL is a
  * credential and is never logged or put in a message.
  */
 async function postToSlack(webhookUrl: string, message: string): Promise<void> {
@@ -251,7 +262,8 @@ async function postToSlack(webhookUrl: string, message: string): Promise<void> {
   } catch (error) {
     // A transport error's message can quote the request URL, so only a bare error code is kept.
     const code = isRecord(error) && isRecord(error.cause) ? error.cause.code : undefined
-    throw new Error(`Slack got no response${typeof code === 'string' && /^\w+$/.test(code) ? ` (${code})` : ''}`)
+    const detail = typeof code === 'string' && /^\w+$/.test(code) ? ` (${code})` : ''
+    throw new NoAnswerError(`Slack got no response${detail}`)
   }
   const raw = (await response.text()).trim()
   if (response.ok) return

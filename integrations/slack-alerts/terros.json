@@ -27,7 +27,7 @@
         {
           "name": "messageTemplate",
           "type": "string",
-          "description": "Optional. The first line of the Slack message, in Slack mrkdwn. Placeholders: {rep}, {account}, {stage} and {address}. Default: *{rep}* moved *{account}* to *{stage}*."
+          "description": "Optional. The first line of the Slack message, in Slack mrkdwn. Placeholders: {rep}, {account}, {stage} and {address}. Default: *{account}* reached *{stage}* (owner: {rep})."
         },
         {
           "name": "extraFields",
