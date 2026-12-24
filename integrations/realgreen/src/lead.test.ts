@@ -229,14 +229,28 @@ test('a malformed API key is refused before any request and a transport failure 
   }
 })
 
-// Prevents: a wrong API key being read as "no matching rep" and every lead silently entered under employeeId.
-test('a rejected API key fails the run instead of skipping the rep lookup', async () => {
-  const requests = installRealGreen()
-  const terros = fakeTerros({ accountId: webhook.id })
+// Prevents: a wrong API key or a rate limit being read as "no matching rep" and the lead entered under employeeId.
+test.each([
+  ['a rejected API key', { apiKey: 'wrong-key' }, undefined, 'IntegrationError', '401'],
+  ['a rate limit', secrets, 429, 'Error', '429'],
+])(
+  '%s on the rep lookup fails the run instead of using employeeId',
+  async (_, runSecrets, lookupStatus, name, status) => {
+    const requests = installRealGreen()
+    const realGreen = vi.mocked(fetch).getMockImplementation()!
+    if (lookupStatus) {
+      vi.mocked(fetch).mockImplementation(async (input, init) =>
+        String(input).includes('/Employee/Email/')
+          ? Response.json({ errorCode: 'TOO_MANY_REQUESTS', message: 'Rate limit exceeded' }, { status: lookupStatus })
+          : realGreen(input, init)
+      )
+    }
+    const terros = fakeTerros({ accountId: webhook.id })
 
-  await expect(syncLead(terros.client, webhook, config, { apiKey: 'wrong-key' })).rejects.toMatchObject({
-    name: 'IntegrationError',
-    message: expect.stringContaining('401'),
-  })
-  expect(submits(requests)).toHaveLength(0)
-})
+    await expect(syncLead(terros.client, webhook, config, runSecrets)).rejects.toMatchObject({
+      name,
+      message: expect.stringContaining(status),
+    })
+    expect(submits(requests)).toHaveLength(0)
+  }
+)

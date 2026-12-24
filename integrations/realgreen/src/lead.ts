@@ -227,7 +227,8 @@ async function retryWrite(failure: string, write: () => Promise<unknown>): Promi
 
 /**
  * The active Real Green employee whose email matches the Terros account owner's, so the lead lands with the same rep.
- * Real Green answers an unknown email with an error, which only means there is no match.
+ * Real Green answers an unknown email with a 400 or 404, which only means there is no match; any other failure, such
+ * as a rate limit, is thrown so the lead is not entered under the fallback employee by mistake.
  */
 async function findEmployeeId(apiKey: string, email: string | undefined): Promise<string | undefined> {
   const wanted = text(email)
@@ -236,7 +237,7 @@ async function findEmployeeId(apiKey: string, email: string | undefined): Promis
   try {
     body = await realGreenRequest(apiKey, 'GET', `/Employee/Email/${encodeURIComponent(wanted)}`)
   } catch (error) {
-    if (statusOf(error) < 500 && statusOf(error) !== 401 && statusOf(error) !== 403) return undefined
+    if (statusOf(error) === 400 || statusOf(error) === 404) return undefined
     throw error
   }
   if (!isRecord(body) || body.active === false) return undefined
