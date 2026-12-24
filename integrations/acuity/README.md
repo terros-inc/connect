@@ -15,7 +15,7 @@ You need:
 - The account's numeric **User ID** and **API key**, from Acuity **Integrations → API** (see [Acuity's getting started guide](https://developers.acuityscheduling.com/docs/getting-started)).
 - The ID of the one Acuity calendar this install will sync, and the ID of the Acuity appointment type given to appointments created from Terros. Both are listed by `GET /calendars` and `GET /appointment-types` in the [Acuity API](https://developers.acuityscheduling.com/reference).
 - Optionally, a Terros account stage for each of scheduled, rescheduled and canceled.
-- Terros built to accept Acuity's form-encoded webhook body and the `incomingAuth` option in script manifests. See [Platform requirements](#platform-requirements).
+- Terros built to accept the `incomingAuth` option in script manifests. See [Platform requirements](#platform-requirements).
 
 ## Install and configure
 
@@ -67,7 +67,7 @@ The webhook script accepts each delivery's `action` as `scheduled` or `appointme
 
 ## Platform requirements
 
-- **Form-encoded webhook bodies.** Acuity's notification is `application/x-www-form-urlencoded` (`action`, `id`, `calendarID`, `appointmentTypeID`). The Terros incoming route parses request bodies as JSON only, so until it also reads form bodies, Acuity's deliveries are answered with an error and never reach the handler. Do not install this app for a customer before that change is live.
+- **Form-encoded webhook bodies.** Acuity's notification is `application/x-www-form-urlencoded` (`action`, `id`, `calendarID`, `appointmentTypeID`). The Terros incoming route reads that content type into an object of its fields, which is the payload the Webhook script receives. No real Acuity delivery has reached a deployed route yet; the trial-account test plan covers it.
 - **`incomingAuth`.** The API that accepts `incomingAuth` must be deployed before this app is published, or the signature requirement is dropped from the script.
 
 ## How appointments are linked
