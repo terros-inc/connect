@@ -1,0 +1,80 @@
+{
+  "$schema": "./node_modules/@terros-inc/cli/configSchema.json",
+  "appId": "App.wovpU-CE9lNP9qWg0QS0s",
+  "repository": {
+    "url": "https://github.com/terros-inc/connect",
+    "directory": "integrations/acuity"
+  },
+  "scripts": [
+    {
+      "name": "Acuity Appointment Sync",
+      "entrypoint": "src/outgoing.ts",
+      "type": "outgoing",
+      "dataType": "Event",
+      "configSchema": [
+        {
+          "name": "calendarId",
+          "type": "string",
+          "description": "Acuity calendar ID for this install. Required. Each install syncs one calendar."
+        },
+        {
+          "name": "appointmentTypeId",
+          "type": "string",
+          "description": "Acuity appointment type ID given to appointments created from Terros events. Required to create appointments."
+        },
+        {
+          "name": "sendEmails",
+          "type": "boolean",
+          "description": "Enable to let Acuity email the client when this script creates, reschedules or cancels an appointment. Off by default."
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "description": "Enable to log the changes this script would make without writing them."
+        }
+      ],
+      "authSchema": {
+        "userId": "Acuity numeric user ID from Integrations → API in Acuity",
+        "apiKey": "Acuity API key from Integrations → API in Acuity"
+      },
+      "permissions": ["account:list", "event:read", "event:save"],
+      "slug": "acuity-appointment-sync"
+    },
+    {
+      "name": "Acuity Appointment Webhook",
+      "entrypoint": "src/incoming.ts",
+      "type": "incoming",
+      "configSchema": [
+        {
+          "name": "calendarId",
+          "type": "string",
+          "description": "Acuity calendar ID for this install. Required. Each install syncs one calendar."
+        },
+        {
+          "name": "appointmentStageMappings",
+          "type": "mapping",
+          "dataType": "None",
+          "description": "Optional. Map scheduled, rescheduled and canceled to Terros account stages. Leave a mapping blank to keep the current stage for that webhook."
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "description": "Enable to log the changes this script would make without writing them."
+        }
+      ],
+      "authSchema": {
+        "userId": "Acuity numeric user ID from Integrations → API in Acuity",
+        "apiKey": "Acuity API key from Integrations → API in Acuity; it also signs webhook deliveries"
+      },
+      "incomingAuth": {
+        "method": "hmacSha256",
+        "header": "x-acuity-signature",
+        "secret": "apiKey",
+        "encoding": "base64",
+        "signedPayload": "rawBody"
+      },
+      "permissions": ["account:save", "event:read", "event:save", "event:delete", "event:manage"],
+      "slug": "acuity-appointment-webhook"
+    }
+  ]
+}
