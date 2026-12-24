@@ -8,7 +8,7 @@ Wrap handlers with `wrapConnectHandler` from `@terros-inc/sdk`; it supplies the 
 
 Type-check with `pnpm exec tsc --noEmit` here (`build` runs `tsc`). The integration version is the `package.json` version; bump it before publishing because a deployed version cannot be republished, while a draft can be re-uploaded. Publish only through the manual `publish-integrations.yml` workflow. It bundles without type-checking, merging does not publish, and its integration list is hardcoded.
 
-The Docusign Webhook script's `incomingAuth` makes Terros require a valid `X-DocuSign-Signature-N` HMAC over the raw body, checked with the `docusignHmacSecret` install secret, before the handler runs; an API key no longer authorizes it. Upgrade an install to a version that declares it only once that install has HMAC enabled, following the "Retire the bridge" section of the sales runbook `docs/runbooks/docusign-connect-hmac.md`; an install still on the API-key webhook URL stays on an older version until it has cut over.
+The Docusign Webhook script's `incomingAuth` makes Terros require a valid `X-DocuSign-Signature-N` HMAC over the raw body, checked with the `docusignHmacSecret` install secret, before the handler runs; an API key no longer authorizes it. Upgrade an install to a version that declares it only once that install has HMAC enabled and its company's `Feature:ConnectIncomingAuth` flag is on (while the flag is off, a script that declares `incomingAuth` refuses every request), following the "Retire the bridge" section of the sales runbook `docs/runbooks/docusign-connect-hmac.md`; an install still on the API-key webhook URL stays on an older version until it has cut over.
 
 ## Send once
 

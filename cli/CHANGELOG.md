@@ -4,6 +4,8 @@ Release notes for `@terros-inc/cli`. Each version's entry is its release notes.
 
 ## Unreleased
 
+## 3.4.0
+
 ### New: incoming scripts can declare how Terros authenticates their webhooks
 
 An incoming script in `terros.json` can set `incomingAuth`: `apiKey`, a `sharedSecret` header, or an `hmacSha256`
