@@ -20,6 +20,7 @@ on:
           - apptoto
           - builderprime
           - docusign
+          - fieldroutes
           - gaiia
           - gohighlevel
           - hubspot
