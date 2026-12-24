@@ -1,19 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeTerros, installAcuity, secrets } from './fakeAcuity.ts'
-import { type CalendarEventWebhook, type EventData, syncAppointment } from './outgoing.ts'
+import { type CalendarEventWebhook, syncAppointment } from './outgoing.ts'
 
 afterEach(() => vi.unstubAllGlobals())
 
 const config = { calendarId: '42', appointmentTypeId: '7' }
 const resident = { firstName: 'Pat', lastName: 'Example', phone: '+15555550100', email: 'user@example.test' }
-const eventDate = '2026-12-28T10:00:00-08:00'
-const stored = { eventId: 'Event.example', title: 'Consultation' }
+const stored = {
+  eventId: 'Event.example',
+  title: 'Consultation',
+  eventDate: Date.parse('2026-12-28T10:00:00-08:00'),
+  accountId: 'Account.example',
+}
+const movedDate = Date.parse('2026-12-29T09:30:00-08:00')
 
-const event = (data: Partial<EventData> = {}): CalendarEventWebhook => ({
-  entity: 'Event',
-  action: 'update',
-  data: { id: 'Event.example', title: 'Consultation', eventDate, account: { accountId: 'Account.example' }, ...data },
-})
+// The payload names only the event: the run reads everything else from the stored event, which is never older.
+const event = (): CalendarEventWebhook => ({ entity: 'Event', action: 'update', data: { id: 'Event.example' } })
 const removed = (sourceId?: string): CalendarEventWebhook => ({
   entity: 'Event',
   action: 'remove',
@@ -81,7 +83,7 @@ describe('creating an Acuity appointment from a Terros event', () => {
     const acuity = installAcuity()
 
     await syncAppointment(event(), fakeTerros([stored], { firstName: 'Pat' }).client, config, secrets)
-    await syncAppointment(event({ account: undefined }), fakeTerros([stored], resident).client, config, secrets)
+    await syncAppointment(event(), fakeTerros([{ ...stored, accountId: undefined }], resident).client, config, secrets)
 
     expect(acuity.requests).toEqual([])
   })
@@ -93,6 +95,19 @@ describe('creating an Acuity appointment from a Terros event', () => {
     await syncAppointment(event(), terros.client, config, secrets)
 
     expect(acuity.requests).toEqual([])
+  })
+
+  // GoHighLevel and Builder Prime keep their own IDs in sourceId; booking here would overwrite that link.
+  it('leaves an event linked to another app alone, but books again over an expired creation marker', async () => {
+    const acuity = installAcuity()
+    const foreign = fakeTerros([{ ...stored, sourceId: 'ghl-appointment-77' }], resident)
+    await syncAppointment(event(), foreign.client, config, secrets)
+    expect(acuity.requests).toEqual([])
+    expect(foreign.events.get('Event.example')?.sourceId).toBe('ghl-appointment-77')
+
+    const expired = fakeTerros([{ ...stored, sourceId: `pending:${Date.now() - 120_000}:abcd1234` }], resident)
+    await syncAppointment(event(), expired.client, config, secrets)
+    expect(expired.events.get('Event.example')?.sourceId).toBe('9001')
   })
 
   // A 5xx may pass on retry, so the marker must not block it; a refusal would repeat, and clearing the marker would
@@ -125,15 +140,11 @@ describe('creating an Acuity appointment from a Terros event', () => {
 describe('rescheduling an Acuity appointment', () => {
   const linked = { ...stored, sourceId: '9001' }
 
-  it('moves the appointment to the event’s new time without changing its calendar', async () => {
+  // A retried run carries the payload of an older save; reading the payload's time would move the appointment back.
+  it('moves the appointment to the stored event’s time without changing its calendar', async () => {
     const acuity = installAcuity([booked])
 
-    await syncAppointment(
-      event({ eventDate: '2026-12-29T09:30:00-08:00' }),
-      fakeTerros([linked]).client,
-      config,
-      secrets
-    )
+    await syncAppointment(event(), fakeTerros([{ ...linked, eventDate: movedDate }]).client, config, secrets)
 
     expect(acuity.writes()).toEqual([
       {
@@ -155,13 +166,14 @@ describe('rescheduling an Acuity appointment', () => {
   })
 
   it('leaves a canceled appointment, a missing one and another calendar’s alone', async () => {
-    const moved = event({ eventDate: '2026-12-29T09:30:00-08:00' })
+    const moved = event()
+    const movedEvent = { ...linked, eventDate: movedDate }
     const canceled = installAcuity([{ ...booked, noShow: false }])
-    await syncAppointment(moved, fakeTerros([linked]).client, config, secrets)
+    await syncAppointment(moved, fakeTerros([movedEvent]).client, config, secrets)
     const missing = installAcuity([])
-    await syncAppointment(moved, fakeTerros([linked]).client, config, secrets)
+    await syncAppointment(moved, fakeTerros([movedEvent]).client, config, secrets)
     const other = installAcuity([{ ...booked, calendarID: 43 }])
-    await syncAppointment(moved, fakeTerros([linked]).client, config, secrets)
+    await syncAppointment(moved, fakeTerros([movedEvent]).client, config, secrets)
 
     expect([canceled, missing, other].flatMap((acuity) => acuity.writes())).toEqual([])
   })
@@ -194,10 +206,10 @@ describe('dryRun', () => {
     const acuity = installAcuity([booked])
     const dry = { ...config, dryRun: true }
     const unbooked = fakeTerros([stored], resident)
-    const linked = fakeTerros([{ ...stored, sourceId: '9001' }])
+    const linked = fakeTerros([{ ...stored, sourceId: '9001', eventDate: movedDate }])
 
     await syncAppointment(event(), unbooked.client, dry, secrets)
-    await syncAppointment(event({ eventDate: '2026-12-29T09:30:00-08:00' }), linked.client, dry, secrets)
+    await syncAppointment(event(), linked.client, dry, secrets)
     await syncAppointment(removed('9001'), linked.client, dry, secrets)
 
     expect(acuity.writes()).toEqual([])

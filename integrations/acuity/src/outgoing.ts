@@ -1,5 +1,4 @@
 import {
-  type AccountId,
   type CalendarEventId,
   IntegrationError,
   PermanentError,
@@ -26,13 +25,9 @@ type ScriptConfig = {
   dryRun?: boolean | string
 }
 
+// Only the event's ID: the stored event supplies everything else, because the payload can be older than it.
 export type EventData = {
   id: CalendarEventId
-  title: string
-  /** ISO date-time with offset. */
-  eventDate: string
-  sourceId?: string
-  account?: { accountId: AccountId }
 }
 
 export type CalendarEventWebhook =
@@ -93,9 +88,10 @@ export async function syncAppointment(
   }
 
   const event = payload.data
-  // The payload can be older than the event, and is stale on a retry: the stored sourceId decides.
+  // The payload can be older than the event, and is stale on a retry: the stored event decides its link, time, title
+  // and account, so a retried run cannot move the appointment back to an earlier time.
   const { event: stored } = await terros.calendar.event.get({ eventId: event.id })
-  const start = Date.parse(event.eventDate)
+  const start = stored.eventDate
   if (!Number.isFinite(start)) throw new Error(`Terros event ${event.id} has an invalid date`)
 
   const appointmentId = toId(stored.sourceId)
@@ -108,7 +104,13 @@ export async function syncAppointment(
     console.log(`Skipping Terros event ${event.id}: its Acuity appointment is being created`)
     return
   }
-  if (!event.account) {
+  // Not a creation marker nor an Acuity ID: another app's link, which booking would overwrite. An expired marker is a
+  // failed creation, so it falls through to a new attempt.
+  if (stored.sourceId && !stored.sourceId.startsWith(MARKER_PREFIX)) {
+    console.log(`Skipping Terros event ${event.id}: its sourceId is not an Acuity appointment ID`)
+    return
+  }
+  if (!stored.accountId) {
     console.log(`Skipping Terros event ${event.id}: no linked account`)
     return
   }
@@ -116,7 +118,7 @@ export async function syncAppointment(
   if (appointmentTypeId === undefined) {
     throw new IntegrationError('Acuity appointmentTypeId is required to create appointments and must be a number')
   }
-  const { account } = await terros.account.get({ accountId: event.account.accountId })
+  const { account } = await terros.account.get({ accountId: stored.accountId })
   const client = toClient(account.resident)
   if (!client) {
     console.log(`Skipping Terros event ${event.id}: its linked account has no resident first and last name`)
@@ -127,7 +129,7 @@ export async function syncAppointment(
     appointmentTypeID: appointmentTypeId,
     calendarID: calendarId,
     ...client,
-    notes: toNotes(event.id, event.title),
+    notes: toNotes(event.id, stored.title),
   }
   if (dryRun) {
     console.log(

@@ -3,7 +3,7 @@
 This Connect app keeps Terros appointments and Acuity Scheduling appointments together:
 
 - **Terros → Acuity:** creating a Terros appointment books an Acuity appointment for the linked account's resident; moving it reschedules that Acuity appointment; removing it cancels the Acuity appointment.
-- **Acuity → Terros:** a rescheduled appointment moves the linked Terros appointment to the new time. A canceled appointment removes the linked Terros appointment. Each of scheduled, rescheduled and canceled can also move the appointment's account to a configured Terros stage.
+- **Acuity → Terros:** a scheduled or rescheduled appointment moves the linked Terros appointment to its time and sets the Terros appointment's duration to the Acuity appointment type's, so a Terros appointment takes the type's length once booked. A canceled appointment removes the linked Terros appointment. Each of scheduled, rescheduled and canceled can also move the appointment's account to a configured Terros stage.
 
 Only appointments booked from Terros are changed in Terros. An appointment a client books in Acuity alone has no linked Terros appointment and is ignored.
 
@@ -63,7 +63,7 @@ done
 
 The app does not register subscriptions. Acuity allows 25 webhooks per account, retries a failed delivery for 24 hours and disables a webhook after 5 days of failures; re-enable it through the API.
 
-The `appointment.changed` and `order.completed` events are not handled; a delivery for either is logged and skipped.
+The webhook script accepts each delivery's `action` as `scheduled` or `appointment.scheduled`, and likewise for the other two, because Acuity's documentation does not say which spelling dynamic webhooks deliver. The `appointment.changed` and `order.completed` events are not handled; a delivery for either is logged and skipped.
 
 ## Platform requirements
 
@@ -84,7 +84,7 @@ Run this after publishing against a disposable Acuity Premium trial. Use only sy
 1. Create the webhooks, then turn `dryRun` off for both scripts. In Terros, create a future **Trial reminder check** appointment linked to **Example Household**. Confirm that exactly one appointment appears on the configured Acuity calendar at the same time, with the resident's name, phone and email, and notes starting `Terros event:`. Confirm the Terros appointment's `sourceId` is the Acuity appointment ID and that the client gets no email while `sendEmails` is off. Confirm Acuity accepts the `+0000` offset in `datetime` and shows the right local time.
 2. Move the Terros appointment. Confirm that the Acuity appointment moves instead of a second one being booked.
 3. Cancel the Terros appointment. Confirm that the Acuity appointment is canceled.
-4. For each of `scheduled`, `rescheduled` and `canceled`, confirm that a delivery moves the linked account to the configured stage, and that a blank mapping leaves the stage alone.
+4. For each of `scheduled`, `rescheduled` and `canceled`, note the exact `action` spelling Acuity delivers and confirm that a delivery moves the linked account to the configured stage, and that a blank mapping leaves the stage alone.
 5. Reschedule a fresh appointment in Acuity. Confirm that the linked Terros appointment moves to the new start time and keeps no duplicate.
 6. Cancel a fresh appointment in Acuity. Confirm that the linked Terros appointment is removed, and that the canceled appointment is reported as canceled by `GET /appointments/<id>` (this app reads either `canceled: true` or a `noShow` attribute).
 7. Send a webhook with a missing signature and with a wrong one. Confirm both are rejected, neither appears as a Connect script run, and nothing changes in Terros.
@@ -95,6 +95,7 @@ Remove the synthetic records when the test is complete.
 ## Limits and scope
 
 - One Acuity calendar is supported per install. Use another install for another calendar.
+- A Terros appointment whose `sourceId` holds another app's ID is skipped, never booked in Acuity, so that link is not overwritten.
 - A reschedule keeps the appointment's calendar and its appointment type's duration. Terros duration changes are not sent to Acuity.
 - Terros bookings skip Acuity's availability rules (`admin=true`), so a rep can book a time Acuity's own booking page would refuse.
 - Acuity cannot un-cancel an appointment, so a Terros appointment linked to a canceled appointment is left alone.

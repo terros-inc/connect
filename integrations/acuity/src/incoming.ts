@@ -45,13 +45,16 @@ export async function applyWebhook(
 ): Promise<void> {
   const calendarId = toId(config.calendarId)
   if (calendarId === undefined) throw new IntegrationError('Acuity calendarId is required and must be a number')
-  if (!payload.action || !changes.includes(payload.action)) {
+  // Acuity's dynamic webhooks are named appointment.scheduled; the documentation does not say which spelling the
+  // delivered action carries, so both are accepted.
+  const action = payload.action?.replace(/^appointment\./, '')
+  if (!action || !changes.includes(action)) {
     console.log(`Skipping Acuity webhook action ${payload.action ?? '(none)'}: only ${changes.join(', ')} are handled`)
     return
   }
   const appointmentId = toId(payload.id)
   if (appointmentId === undefined) {
-    console.log(`Skipping Acuity ${payload.action} webhook: it has no appointment id`)
+    console.log(`Skipping Acuity ${action} webhook: it has no appointment id`)
     return
   }
   // Webhooks are account-wide, so another calendar's appointments reach every install.
@@ -77,7 +80,7 @@ export async function applyWebhook(
   const event = await findLinkedEvent(terros, appointment)
   if (!event) return
 
-  const change: Change = isCanceled(appointment) ? 'canceled' : (payload.action as Change)
+  const change: Change = isCanceled(appointment) ? 'canceled' : (action as Change)
   const dryRun = isOn(config.dryRun)
   const stage = config.appointmentStageMappings?.[change]?.trim()
 

@@ -69,6 +69,19 @@ describe('Acuity rescheduled', () => {
   })
 })
 
+describe('Acuity dynamic webhook action names', () => {
+  // The README subscribes to appointment.rescheduled and the documentation does not say which spelling is delivered.
+  it('handles an action spelled appointment.rescheduled like rescheduled', async () => {
+    installAcuity([appointment])
+    const terros = fakeTerros([event])
+
+    await applyWebhook(webhook('appointment.rescheduled'), terros.client, config, secrets)
+
+    expect(terros.events.get('Event.example')?.eventDate).toBe(Date.parse('2026-12-29T17:30:00Z'))
+    expect(stageMoves(terros)).toEqual(['Stage.moved'])
+  })
+})
+
 describe('Acuity scheduled', () => {
   it('moves the linked account to the mapped stage', async () => {
     installAcuity([{ ...appointment, datetime: '2026-12-28T10:00:00-0800', duration: 60 }])
