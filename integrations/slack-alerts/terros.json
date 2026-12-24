@@ -1,0 +1,51 @@
+{
+  "$schema": "./node_modules/@terros-inc/cli/configSchema.json",
+  "appId": "App.XNtw2LlXSSL7vnWDBJPGa",
+  "repository": {
+    "url": "https://github.com/terros-inc/connect",
+    "directory": "integrations/slack-alerts"
+  },
+  "scripts": [
+    {
+      "name": "Slack Stage Alert",
+      "entrypoint": "src/alert.ts",
+      "type": "outgoing",
+      "dataType": "Account",
+      "description": "Terros to Slack. Posts one message to a Slack incoming webhook when an account enters one of triggerStages, once per account and stage. An edit made while the account stays in the stage sends nothing. The stages already announced are kept in the custom field sentStagesFieldId. Turn dryRun on to log the message without posting or saving anything.",
+      "configSchema": [
+        {
+          "name": "triggerStages",
+          "type": "string",
+          "description": "Required. Comma-separated Terros workflow stage names or stage IDs. An account entering one of these stages posts a message. Case is ignored."
+        },
+        {
+          "name": "sentStagesFieldId",
+          "type": "string",
+          "customFieldAccess": "write",
+          "description": "Required. Terros account text custom field ID (CF.*) reserved for this app, where it records the stages it has announced so each stage alerts once per account. The install gets read and write access to this field even if it is hidden or role-restricted, so the user saving the install must be able to view and edit it. Let nothing else write to it."
+        },
+        {
+          "name": "messageTemplate",
+          "type": "string",
+          "description": "Optional. The first line of the Slack message, in Slack mrkdwn. Placeholders: {rep}, {account}, {stage} and {address}. Default: *{rep}* moved *{account}* to *{stage}*."
+        },
+        {
+          "name": "extraFields",
+          "type": "mapping",
+          "dataType": "Account",
+          "description": "Optional. Extra lines under the message. Key: a Terros custom field ID (CF.…) or account field such as resident.phone. Value: the label shown in Slack. A field with no value is left out."
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "description": "Test mode. Enable to log the message this script would post without posting it or saving anything in Terros."
+        }
+      ],
+      "authSchema": {
+        "webhookUrl": "Slack incoming webhook URL for the channel that gets the alerts, starting with https://hooks.slack.com/services/"
+      },
+      "permissions": ["account:list", "account:save"],
+      "slug": "slack-stage-alert"
+    }
+  ]
+}

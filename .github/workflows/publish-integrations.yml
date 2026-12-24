@@ -27,6 +27,7 @@ on:
           - leadperfection
           - salesforce
           - servicetitan
+          - slack-alerts
           - terros-mirror
           - zoho
 
