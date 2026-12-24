@@ -84,6 +84,31 @@ describe('FieldRoutes Sync', () => {
     expect(writes).toHaveLength(0)
   })
 
+  // The next run rereads the same appointment: it must not undo a person's move to an install stage.
+  it('does not move an account back after a person moved it on from the stage Sync gave it', async () => {
+    const fr = fakeFieldRoutes({ appointments: [appointment(1, 501, 1, '2026-12-02 08:15:00')] })
+    const { terros, store, writes } = fakeTerros([accountOf(1, 501)])
+    await syncResults(config, fr.client, terros, now)
+
+    store.get('Account.example1' as AccountId)!.workflowStageId = 'S.install' as never
+    store.get('Account.example1' as AccountId)!.lastActionDate = Date.parse('2026-12-02T17:30:00Z')
+    await syncResults(config, fr.client, terros, now)
+
+    expect(writes).toHaveLength(1)
+    expect(store.get('Account.example1' as AccountId)?.workflowStageId).toBe('S.install')
+  })
+
+  it('moves an account again when FieldRoutes changes the appointment after the account was last acted on', async () => {
+    const fr = fakeFieldRoutes({ appointments: [appointment(1, 501, -1, '2026-12-02 09:30:00')] })
+    const { terros, store } = fakeTerros([
+      { ...accountOf(1, 501), sourceStatus: 'Completed', lastActionDate: Date.parse('2026-12-02T16:15:00Z') },
+    ])
+
+    await syncResults(config, fr.client, terros, now)
+
+    expect(store.get('Account.example1' as AccountId)?.workflowStageId).toBe('S.cancelled')
+  })
+
   it('reads the Pacific days of the lookback window and no older day', async () => {
     const fr = fakeFieldRoutes({
       appointments: [appointment(1, 501, 1, '2026-12-01 23:50:00'), appointment(2, 502, 1, '2026-11-30 23:50:00')],

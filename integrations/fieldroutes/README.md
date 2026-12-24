@@ -40,8 +40,8 @@ FieldRoutes limits each key per minute and per day. A request over the limit is 
 For an account in one of `sendStageIds`:
 
 1. It claims the account with a pending `externalLeadId` that only one delivery can set, so a booking and a stage change arriving together make one customer.
-2. It creates the FieldRoutes customer, or finds the one an earlier delivery created, because the Terros account ID is the customer's `customerLink`. The customer ID replaces the claim as the account's `externalLeadId`.
-3. When the account has an appointment date, it books one appointment of `serviceTypeId` on an open spot of that day. The date is the account's next Consultation on the Terros calendar, else its `appointmentDate`, read in Pacific time. A customer that already has a pending appointment of that type is not booked again.
+2. It creates the FieldRoutes customer, or reuses the one FieldRoutes already holds for the account, because the Terros account ID is the customer's `customerLink`. The customer ID replaces the claim as the account's `externalLeadId`.
+3. When the account has an appointment date, it books one appointment of `serviceTypeId` on an open spot of that day. The date is the account's next Consultation on the Terros calendar, else its `appointmentDate`, read in Pacific time. A customer that already has a pending or completed appointment of that type is not booked again; a cancelled, rescheduled or no-show one is.
 
 | FieldRoutes                | Terros                                                                                        |
 | -------------------------- | --------------------------------------------------------------------------------------------- |
@@ -55,7 +55,7 @@ For an account in one of `sendStageIds`:
 
 The appointment's `notes` carry the Terros appointment time in the owner's time zone. FieldRoutes chooses the technician and time window from the spot, so the booked time can differ from the Terros appointment time. Send does not move or cancel an appointment when the Terros appointment changes.
 
-A customer FieldRoutes refuses leaves the account's `externalLeadId` as `failed:` and the reason: fix the cause, then clear it to send again. A create that may have gone through leaves it as `pending:`: look for the account ID as `customerLink` in FieldRoutes and set `externalLeadId` to that customer's ID, or clear it.
+A customer FieldRoutes refuses leaves the account's `externalLeadId` as `failed:` and the reason: fix the cause, then clear it to send again. A create that may have gone through leaves it as `pending:`: look for the account ID as `customerLink` in FieldRoutes and set `externalLeadId` to that customer's ID, or clear it: Send then reuses the customer that holds that `customerLink` instead of creating a second one.
 
 ## What Sync does
 

@@ -126,6 +126,16 @@ async function moveAccount(
     console.log(`Account ${account.accountId} is already in stage ${stageId}`)
     return
   }
+  // Every run rereads the lookback days, so an account a person moved on from this status would be moved back until
+  // the days pass. Sync writes the status as sourceStatus and the appointment's update time as lastActionDate: an
+  // account already carrying this status, or acted on after the appointment last changed, has had its say.
+  const updatedAt = fromPacificDateTime(appointment.dateUpdated)
+  if (account.sourceStatus === status || (updatedAt !== undefined && (account.lastActionDate ?? 0) >= updatedAt)) {
+    console.log(
+      `Leaving account ${account.accountId} alone: a ${status} appointment already moved it or it changed since`
+    )
+    return
+  }
   if (dryRun) {
     console.log(`Dry run: would move account ${account.accountId} to ${stageId} for ${status} appointment`)
     return

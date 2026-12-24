@@ -22,7 +22,7 @@ export type SendConfig = {
 
 type FieldRoutes = Pick<
   FieldRoutesClient,
-  'searchCustomerByLink' | 'createCustomer' | 'searchPendingAppointments' | 'searchSpots' | 'createAppointment'
+  'searchCustomerByLink' | 'createCustomer' | 'searchBookedAppointments' | 'searchSpots' | 'createAppointment'
 >
 type Terros = Pick<TerrosClient, 'account' | 'calendar' | 'company'>
 
@@ -50,8 +50,8 @@ const APPOINTMENT_WINDOW_MS = 60 * 24 * 60 * 60 * 1000
 //
 // FieldRoutes has no idempotency key, and a booking and the stage change reach Send in separate deliveries, so before
 // the customer is created the account is claimed with a pending externalLeadId that only one delivery can set. The
-// account ID is also the customer's customerLink, so a customer created by a delivery that died before saving its ID
-// is found again instead of created twice.
+// account ID is also the customer's customerLink, so once a person clears a pending marker that a dead delivery left,
+// the customer it created is found again instead of created twice.
 export async function sendAccount(
   account: AccountWebhookData,
   config: SendConfig,
@@ -171,7 +171,7 @@ async function linkCustomer(
   return customerId
 }
 
-// One pending appointment of the service type means Send already made it, or the office did.
+// A pending or completed appointment of the service type means Send already made it, or the office did.
 async function sendAppointment(
   account: AccountWebhookData,
   customerId: string,
@@ -179,9 +179,9 @@ async function sendAppointment(
   options: { serviceTypeId: number; routeIds: number[]; dryRun: boolean },
   fieldRoutes: FieldRoutes
 ): Promise<void> {
-  const existing = await fieldRoutes.searchPendingAppointments(customerId, options.serviceTypeId)
+  const existing = await fieldRoutes.searchBookedAppointments(customerId, options.serviceTypeId)
   if (existing.length > 0) {
-    console.log(`Customer ${customerId} already has pending appointment ${existing[0]}; account ${account.id} is done`)
+    console.log(`Customer ${customerId} already has appointment ${existing[0]}; account ${account.id} is done`)
     return
   }
 

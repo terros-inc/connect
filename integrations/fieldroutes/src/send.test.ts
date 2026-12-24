@@ -117,13 +117,40 @@ describe('FieldRoutes Send', () => {
     expect(writes(fr)).toHaveLength(created)
   })
 
-  it('finds the customer a delivery created before it died, by customerLink, and creates no second one', async () => {
+  it('reuses the customer FieldRoutes already holds for the account, found by customerLink, once its marker is cleared', async () => {
     const { fr, terros, store } = setup({ customers: [{ customerID: 4242, customerLink: accountId }] })
 
     await sendAccount(account(), config, fr.client, terros)
 
     expect(writes(fr).map((call) => call.url)).toEqual(['https://acme.fieldroutes.com/api/appointment/create'])
     expect(store.get(accountId)?.externalLeadId).toBe('4242')
+  })
+
+  // Completing the visit must not free the account for another booking on its next edit.
+  it('books nothing for a customer whose appointment of the service type is completed', async () => {
+    const { fr, terros } = setup(
+      {
+        appointments: [{ appointmentID: 5, customerID: 4242, type: 5, status: 1, dateUpdated: '2026-12-01 09:00:00' }],
+      },
+      { externalLeadId: '4242' }
+    )
+
+    await sendAccount(account(), config, fr.client, terros)
+
+    expect(writes(fr)).toHaveLength(0)
+  })
+
+  it('books a new appointment for a customer whose earlier one was cancelled', async () => {
+    const { fr, terros } = setup(
+      {
+        appointments: [{ appointmentID: 5, customerID: 4242, type: 5, status: -1, dateUpdated: '2026-12-01 09:00:00' }],
+      },
+      { externalLeadId: '4242' }
+    )
+
+    await sendAccount(account(), config, fr.client, terros)
+
+    expect(writes(fr).map((call) => call.url.split('/').at(-2))).toEqual(['appointment'])
   })
 
   it('leaves an account another delivery has claimed to that delivery', async () => {

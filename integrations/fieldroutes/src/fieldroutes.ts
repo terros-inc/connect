@@ -93,14 +93,19 @@ export class FieldRoutesClient {
     return String(id)
   }
 
-  // Appointments of one service type for one customer that are not yet done, to tell whether Send already made one.
-  async searchPendingAppointments(customerId: string, serviceTypeId: number): Promise<string[]> {
-    const reply = await this.call('appointment', 'search', {
-      customerIDs: [Number(customerId)],
-      serviceIDs: [serviceTypeId],
-      status: 0,
-    })
-    return ids(reply, 'appointmentIDs')
+  // Pending and completed appointments of one service type for one customer, to tell whether the visit is already
+  // booked. A cancelled, rescheduled or no-show one is not: the account may need a new visit.
+  async searchBookedAppointments(customerId: string, serviceTypeId: number): Promise<string[]> {
+    const booked: string[] = []
+    for (const status of [0, 1]) {
+      const reply = await this.call('appointment', 'search', {
+        customerIDs: [Number(customerId)],
+        serviceIDs: [serviceTypeId],
+        status,
+      })
+      booked.push(...ids(reply, 'appointmentIDs'))
+    }
+    return booked
   }
 
   async searchSpots(date: string, routeIds: number[]): Promise<string[]> {
