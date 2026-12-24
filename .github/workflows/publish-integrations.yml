@@ -25,6 +25,7 @@ on:
           - hubspot
           - jobnimbus
           - leadperfection
+          - realgreen
           - salesforce
           - servicetitan
           - terros-mirror
