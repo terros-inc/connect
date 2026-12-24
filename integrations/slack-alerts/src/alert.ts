@@ -230,6 +230,8 @@ function readField(account: AccountWebhookData, field: string): string | undefin
     for (const key of field.replace(/^account\./, '').split('.')) value = isRecord(value) ? value[key] : undefined
   }
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  // A multi-select custom field arrives as a list of choices.
+  if (Array.isArray(value)) return value.map(text).filter(Boolean).join(', ') || undefined
   return text(value)
 }
 

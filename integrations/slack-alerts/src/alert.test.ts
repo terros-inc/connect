@@ -236,6 +236,25 @@ describe('the message', () => {
     ])
   })
 
+  // Prevents: a multi-select custom field (a list of choices) vanishing from the alert because only strings were read.
+  test('a multi-select extra field shows all its choices', async () => {
+    const requests = installSlack()
+    const terros = fakeTerros(stored())
+    const multi = {
+      ...webhook,
+      customFieldMap: { 'CF.roof': ['Tile', 'Metal'], 'CF.gate': [] },
+    } as unknown as AccountWebhookData
+
+    await sendAlert(
+      terros.client,
+      multi,
+      { ...config, extraFields: { 'CF.roof': 'Roof', 'CF.gate': 'Gate code' } },
+      secrets
+    )
+
+    expect(requests[0]?.body.text).toBe('*Sam Setter* moved *Acme Corp* to *Appointment Set*\nRoof: Tile, Metal')
+  })
+
   // Prevents: a homeowner's name such as <!channel> pinging the whole channel, or a link posing as the account.
   test('values from the account cannot start a mention or a link', async () => {
     const requests = installSlack()
