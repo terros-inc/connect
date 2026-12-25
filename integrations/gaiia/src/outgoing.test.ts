@@ -48,6 +48,17 @@ function fakeTerros(account: AccountData) {
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
+  // The link is built locally and holds no Gaiia credentials, so any network call here is a bug.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      throw Error('The order link must not call Gaiia')
+    })
+  )
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe('buildOrderLink', () => {
@@ -57,6 +68,7 @@ describe('buildOrderLink', () => {
 
     expect(link).toContain('email=pat%2Bdoor%40example.test')
     expect(link).toContain('first-name=Zo%C3%AB')
+    expect(link).toContain('Main%20St')
     expect(link).not.toMatch(/[ +]/)
     expect(params(link).get('email')).toBe('pat+door@example.test')
   })
@@ -103,13 +115,19 @@ describe('buildOrderLink', () => {
   })
 
   // A blank install default would hide Gaiia's picker with an empty choice instead of letting the agent pick.
-  it('omits blank values and sends only configured install defaults', () => {
+  it('omits blank values, uses the unit number for line2 and sends only configured install defaults', () => {
     const query = params(
       buildOrderLink(
         'acme-fiber',
         {
           accountId: 'Account.example',
-          location: { ...stored.location!, line1: 'Rural Route', line2: '', latlng: { latitude: 0, longitude: 0 } },
+          location: {
+            ...stored.location!,
+            line1: 'Rural Route',
+            line2: '',
+            unitNbr: '7',
+            latlng: { latitude: 0, longitude: 0 },
+          },
         },
         { accountType: 'residential', language: ' ', productTypes: 'internet,television', products: '' }
       )
@@ -118,6 +136,7 @@ describe('buildOrderLink', () => {
     expect([...query.keys()]).toEqual(['address', 'metadata', 'account-type', 'product-types'])
     expect(JSON.parse(query.get('address')!)).toEqual({
       thoroughfare: 'Rural Route',
+      line2: '7',
       locality: 'Springfield',
       region: 'UT',
       postalCode: '84000',
