@@ -5,7 +5,7 @@ TypeScript SDK, CLI and integrations for the Terros Sales platform. pnpm workspa
 - `sdk` - `@terros-inc/sdk`, API client and `wrapConnectHandler` for integration handlers
 - `cli` - `@terros-inc/cli`, the `terros` command, including `terros connect publish`
 - `packages/connect-common` - private shared package, a dependency of `sdk` and `cli`
-- `integrations/*` - one Connect app each (acculynx, airtable, apptoto, builderprime, docusign, gohighlevel, hubspot, jobnimbus, leadperfection, salesforce, servicetitan, slack-alerts, terros-mirror, zoho)
+- `integrations/*` - one Connect app each (acculynx, airtable, apptoto, builderprime, docusign, fieldroutes, gohighlevel, hubspot, jobnimbus, leadperfection, salesforce, servicetitan, slack-alerts, terros-mirror, zoho)
 - `plugins` - agent plugins for Claude and Cursor (the customer-facing Terros plugin), listed by the root `.claude-plugin/` and `.cursor-plugin/` marketplaces; its `test` checks them. See [plugins/README.md](plugins/README.md)
 
 ## Setup and commands
@@ -31,6 +31,7 @@ Don't give an integration a `disabled` or kill-switch config option that only st
 - [Apptoto](integrations/apptoto/AGENTS.md) — appointment reminder sync
 - [Builder Prime](integrations/builderprime/AGENTS.md) — one-way lead and meeting sync
 - [DocuSign](integrations/docusign/AGENTS.md) — webhook account updates
+- [FieldRoutes](integrations/fieldroutes/AGENTS.md) — customer and appointment sync
 - [Gaiia](integrations/gaiia/AGENTS.md) — lead handoff and order status sync
 - [GoHighLevel](integrations/gohighlevel/AGENTS.md) — bidirectional CRM sync
 - [HubSpot](integrations/hubspot/AGENTS.md) — creates a deal when an account reaches a chosen stage
