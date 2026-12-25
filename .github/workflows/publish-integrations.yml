@@ -16,6 +16,7 @@ on:
         type: choice
         options:
           - acculynx
+          - acuity
           - airtable
           - apptoto
           - builderprime
