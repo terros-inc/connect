@@ -1,0 +1,98 @@
+# Review tier map: which review each changed path needs before it merges to main.
+#
+# - A PR's tier is the highest tier of any file it changes, and a path that matches several
+#   patterns takes the highest, so the order of patterns never matters.
+# - Tiers come from these paths only, never from the author's choice. A label or a reviewer may
+#   raise a PR's tier; only a change to this file can lower one.
+# - A changed path this map doesn't list is T2 (the policy's default), and the Review tier map CI check
+#   (.github/review-tiers/check.mts) fails the PR until someone classifies it here.
+# - Patterns are globs in GitHub's ruleset syntax: `*` stays within one directory, `**` crosses
+#   them. The GitHub ruleset's required-reviewer rule is generated from the T3 and T4 lists.
+humanTeam: developers # GitHub team whose approvals count as human approval
+tiers:
+  T0:
+    - "**/*.md"
+    - "LICENSE"
+  T1:
+    - "integrations/**"
+    - "cli/src/**"
+    - "cli/smoke/**"
+  T2:
+    # Published libraries every integration builds on: a change here reaches all of them.
+    - "sdk/**"
+    - "packages/**"
+    # The published Claude and Cursor plugin listings.
+    - "plugins/**"
+    - ".claude-plugin/**"
+    - ".cursor-plugin/**"
+    # Dependencies, build, packaging and toolchain.
+    - "package.json"
+    - "**/package.json"
+    - "pnpm-lock.yaml"
+    - "pnpm-workspace.yaml"
+    - "**/tsconfig.json"
+    - "**/tsdown*.config.ts"
+    - "**/vitest.config.ts"
+    - "cli/cli.js"
+    - "cli/configSchema.json"
+    # Editor, lint, format and git config.
+    - ".vscode/**"
+    - ".nvmrc"
+    - ".oxfmtrc.json"
+    - ".oxlintrc.json"
+    - ".gitattributes"
+    - ".gitignore"
+  T3:
+    # Auth: sign-in, tokens and staff impersonation.
+    - "cli/src/auth/**"
+    - "cli/src/commands/auth.ts"
+    - "cli/src/impersonation.ts"
+    - "packages/connect-common/src/oauth/**"
+    # How the CLI, the SDK and every Connect app authenticate to the Terros API with keys and tokens.
+    - "packages/connect-common/src/terrosApiClient.ts"
+    - "sdk/src/connect/handler.ts"
+    # Permissions: the app manifest declares which customer data an install may read and write, and the credentials
+    # it asks the customer for; the CLI checks published permissions against this list.
+    - "integrations/*/terros.json"
+    - "cli/src/connect/permissionTypes.ts"
+    # Webhook destinations and credentials: each app's client for the outside system it sends customer records to, which
+    # fixes or validates the destination URL and attaches the customer's stored credentials, and the configurable alert
+    # webhook. The manifest schema declares which credentials an app may ask for.
+    - "integrations/acculynx/src/acculynx.ts"
+    - "integrations/airtable/src/index.ts"
+    - "integrations/apptoto/src/apptoto.ts"
+    - "integrations/docusign/src/outgoing.ts"
+    - "integrations/gohighlevel/src/alerts.ts"
+    - "integrations/gohighlevel/src/util.ts"
+    - "integrations/jobnimbus/src/jobnimbus.ts"
+    - "integrations/leadperfection/src/leadperfection.ts"
+    - "integrations/salesforce/src/api.ts"
+    - "integrations/servicetitan/src/servicetitan.ts"
+    - "cli/src/connect/configSchema.ts"
+    - "cli/configSchema.json"
+    # Where credentials go: the API hosts the CLI accepts before it sends a user's token, and the MCP server addresses
+    # the published plugins point customers' AI clients at (and the test that pins them and forbids stored credentials).
+    - "packages/connect-common/src/environment.ts"
+    - "plugins/terros/.mcp.json"
+    - "plugins/terros/mcp.json"
+    - "plugins/check.test.mjs"
+    # PII: the demo app that copies customer accounts from one Terros company into another.
+    - "integrations/terros-mirror/**"
+    # CI, publishing, and the check that keeps customer data out of this public repository.
+    - ".github/workflows/**"
+    - ".github/actions/**"
+    - ".githooks/**"
+    - "scripts/**"
+  T4:
+    # The review controls themselves.
+    - ".github/review-tiers.yml"
+    - ".github/review-tiers/**"
+    - ".github/workflows/review-tiers.yml"
+    - ".github/CODEOWNERS"
+    - "CODEOWNERS"
+    - "docs/CODEOWNERS"
+    # Automated review config: the repository guidance the bot reviewer follows (and the only
+    # in-repo place a merge can be pre-authorized), and the Open Code Review workflow.
+    - "**/AGENTS.md"
+    - "**/CLAUDE.md"
+    - ".github/workflows/open-code-review.yml"

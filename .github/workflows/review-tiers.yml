@@ -1,0 +1,42 @@
+name: Review tier map
+
+# Fails a pull request that touches a path .github/review-tiers.yml doesn't classify. Unlisted paths default to T2 (bot
+# review only), so this keeps a new sensitive path from landing there unnoticed (terros-wiki
+# security/code-review-policy.md).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  check:
+    name: 🗂️ Review tier map classifies every changed path
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # The pull request's merge commit and its base (HEAD^1), so the diff is exactly what the PR changes.
+      - name: Check out code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout: .github
+
+      - name: Setup Node.js environment
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Test the tier map tools
+        run: node --test .github/review-tiers/*.test.mts
+
+      - name: Check every changed path has a tier
+        run: node .github/review-tiers/check.mts HEAD^1
