@@ -64,10 +64,41 @@
           "description": "Internet provider short name used to build resume and account links. Required."
         },
         {
+          "name": "orderLinkFieldId",
+          "type": "string",
+          "customFieldAccess": "write",
+          "description": "Required. The same order link custom field (CF.*) as on Gaiia Order Link. When Gaiia creates the order, the script replaces the create link with the order's resume link."
+        },
+        {
+          "name": "orderIdFieldId",
+          "type": "string",
+          "customFieldAccess": "write",
+          "description": "Required. Terros account text custom field ID (CF.*) that stores the Gaiia order ID."
+        },
+        {
+          "name": "gaiiaAccountIdFieldId",
+          "type": "string",
+          "customFieldAccess": "write",
+          "description": "Required. Terros account text custom field ID (CF.*) that stores the Gaiia account ID. Account status updates find the Terros account by this value, so let nothing else write to it."
+        },
+        {
+          "name": "accountLinkFieldId",
+          "type": "string",
+          "customFieldAccess": "write",
+          "description": "Required. Terros account text custom field ID (CF.*) that stores the link to the Gaiia account overview."
+        },
+        {
+          "name": "statusFieldId",
+          "type": "string",
+          "customFieldAccess": "write",
+          "description": "Required. Terros account text custom field ID (CF.*) that stores the latest Gaiia status: INITIALIZED or ABANDONED for the order, then the Gaiia account status."
+        },
+        {
           "name": "stageMappings",
           "type": "mapping",
           "dataType": "None",
-          "description": "Optional. Map Gaiia order or account stages to Terros account stages."
+          "keyOptions": ["INITIALIZED", "ABANDONED", "LEAD", "PENDING", "ACTIVE", "SUSPENDED", "INACTIVE"],
+          "description": "Optional. Key: a Gaiia status (INITIALIZED when the order creates the Gaiia account, ABANDONED, or a Gaiia account status). Value: the Terros stage to move the account to when its Gaiia status changes to that key. An unmapped status leaves the stage alone."
         },
         {
           "name": "dryRun",
@@ -76,7 +107,8 @@
         }
       ],
       "authSchema": {
-        "webhookSecret": "Shared secret used to verify X-Gaiia-Webhook-Signature"
+        "webhookSecret": "Shared secret used to verify X-Gaiia-Webhook-Signature",
+        "apiKey": "Gaiia API key (sent as X-Gaiia-Api-Key) used to read orders and account statuses"
       },
       "incomingAuth": {
         "method": "hmacSha256",

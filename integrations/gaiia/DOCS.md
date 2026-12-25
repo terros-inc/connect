@@ -1,11 +1,6 @@
 # Gaiia
 
-Gaiia hands a Terros account to Gaiia's order flow and is intended to sync order and account progress back to
-Terros.
-
-**Gaiia Order Link** is available. **Gaiia Order Webhook** is still a placeholder: it does not process webhooks or
-sync records yet. The webhook steps and the sync section below describe what will be available after it is
-implemented.
+Gaiia hands a Terros account to Gaiia's order flow and syncs order and account progress back to Terros.
 
 ## Setup
 
@@ -18,14 +13,22 @@ implemented.
 4. Optionally set install defaults on **Gaiia Order Link**: `accountType` (such as `residential`), `language` (`en`,
    `fr` or `es`), `productTypes` (comma-separated, such as `internet,television`) and `products` (comma-separated
    product slugs). Leave one blank to let the agent pick in Gaiia.
-5. Add a strong shared secret named `webhookSecret` to the install secrets for **Gaiia Order Webhook**.
-6. Copy the incoming URL for **Gaiia Order Webhook** from the Terros install. In Gaiia Admin, open **Webhooks** and
-   register that HTTPS URL with the same shared secret. Terros checks Gaiia's `X-Gaiia-Webhook-Signature` header with
-   the secret and refuses a delivery whose signature is missing, wrong or expired before the script runs.
-7. Optionally configure `stageMappings` on **Gaiia Order Webhook** to map Gaiia order or account statuses to Terros
-   account stages.
+5. Create four more text custom fields on accounts, for the Gaiia order ID, the Gaiia account ID, the Gaiia account
+   link and the Gaiia status. On **Gaiia Order Webhook**, pick them as `orderIdFieldId`, `gaiiaAccountIdFieldId`,
+   `accountLinkFieldId` and `statusFieldId`, and pick the same order link field as `orderLinkFieldId`. Let nothing
+   else write to these fields.
+6. Add two install secrets to **Gaiia Order Webhook**: a strong shared secret named `webhookSecret`, and a Gaiia API
+   key named `apiKey`. The webhook uses the key only to read orders and account statuses, because Gaiia's events do
+   not carry the order metadata.
+7. Copy the incoming URL for **Gaiia Order Webhook** from the Terros install. In Gaiia Admin, open **Webhooks** and
+   register that HTTPS URL with the same shared secret for the `order.created`, `order.status_updated`,
+   `order.abandoned` and `account.status_updated` events. Terros checks Gaiia's `X-Gaiia-Webhook-Signature` header
+   with the secret and refuses a delivery whose signature is missing, wrong or expired before the script runs.
+8. Optionally configure `stageMappings` on **Gaiia Order Webhook**. The key is a Gaiia status: `INITIALIZED` (the
+   order created the Gaiia account), `ABANDONED`, or a Gaiia account status (`LEAD`, `PENDING`, `ACTIVE`,
+   `SUSPENDED`, `INACTIVE`). The value is the Terros stage to move the account to.
 
-Turn on `dryRun` to see the link in the script logs without writing it to the account.
+Turn on `dryRun` on either script to see its changes in the script logs without writing them to the account.
 
 ## Handoff
 
@@ -43,14 +46,20 @@ The link creates nothing in Gaiia by itself, and Terros calls no Gaiia API for i
 are left out. Once the field holds anything other than a Gaiia create link, such as an order's resume link, the script
 leaves it alone, so clicking again resumes the same order.
 
-## Intended sync
+## Sync
 
-After implementation, **Gaiia Order Webhook** will use signed Gaiia events and the Terros account reference in the
-order metadata to sync:
+**Gaiia Order Webhook** reads each order back from Gaiia and finds the Terros account by the account ID in the order
+metadata:
 
-- the Gaiia order ID and resume link when an order is created;
-- the Gaiia account ID, account status, and account overview link when the order creates a Gaiia account; and
-- mapped order or account statuses to the configured Terros stages.
+- **Order created:** stores the Gaiia order ID and replaces the create link with the order's resume link, so clicking
+  again resumes the same order.
+- **Order status `INITIALIZED`** (the order created a Gaiia account): stores the Gaiia account ID, the link to the
+  account overview in Gaiia, and the status `INITIALIZED`.
+- **Order abandoned:** records the status `ABANDONED` and keeps the resume link, so the agent can continue the order.
+- **Account status updated:** finds the Terros account by the stored Gaiia account ID and records Gaiia's current
+  account status.
 
-Events without a matching Terros account will not change an account. A status without a configured mapping will not
-change an account's stage.
+When the recorded status changes and `stageMappings` maps it, the account moves to that stage. A repeated or late
+event changes nothing: the first order stored on an account stays, and a later status is never replaced by an older
+one. Events for orders without a Terros account ID, events that match no Terros account, and other Gaiia events (such
+as work orders, subscriptions and contracts) are skipped without changing an account.
