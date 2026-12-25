@@ -1,0 +1,48 @@
+{
+  "$schema": "./node_modules/@terros-inc/cli/configSchema.json",
+  "appId": "App.6bZNaueQqBXy5KYtkYOk7",
+  "repository": {
+    "url": "https://github.com/terros-inc/connect",
+    "directory": "integrations/realgreen"
+  },
+  "scripts": [
+    {
+      "name": "Real Green Lead Sync",
+      "entrypoint": "src/lead.ts",
+      "type": "outgoing",
+      "dataType": "Account",
+      "configSchema": [
+        {
+          "name": "triggerStages",
+          "type": "string",
+          "description": "Required. Comma-separated Terros workflow stage names or stage IDs. An account in one of these stages is sent to Real Green as a lead. Case is ignored."
+        },
+        {
+          "name": "actionReasonId",
+          "type": "number",
+          "description": "Required. ID of the Real Green call reason logged with each new lead."
+        },
+        {
+          "name": "employeeId",
+          "type": "string",
+          "description": "Required. Real Green employee ID the lead is entered under when the Terros rep's email matches no active Real Green employee."
+        },
+        {
+          "name": "sourceCode",
+          "type": "number",
+          "description": "Optional. Real Green source code ID for every lead, for example the code for door knocking."
+        },
+        {
+          "name": "branchId",
+          "type": "number",
+          "description": "Optional. ID of the Real Green branch the lead belongs to."
+        }
+      ],
+      "authSchema": {
+        "apiKey": "Real Green Service Assistant API key"
+      },
+      "permissions": ["account:list", "account:save"],
+      "slug": "realgreen-lead-sync"
+    }
+  ]
+}
