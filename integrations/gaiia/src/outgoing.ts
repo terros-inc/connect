@@ -40,7 +40,8 @@ export async function syncOrderLink(
   // The webhook carries no homeowner and may be older than the stored link, so build from the stored account.
   const accountId = payload.data.id
   const { account } = await client.account.get({ accountId, consistentRead: true })
-  const stored = text(account.customFields?.[fieldId as CustomFieldId])
+  const raw = account.customFields?.[fieldId as CustomFieldId]
+  const stored = text(raw)
   // Only an empty field or a create link is replaced: once Gaiia has an order, the field holds its resume link, and a
   // fresh create link would start a second order.
   if (stored && !isCreateLink(stored)) {
@@ -55,11 +56,24 @@ export async function syncOrderLink(
     console.log(`Dry run: would set the Gaiia order link on account ${accountId} to ${link}`)
     return
   }
-  await client.account.update({ account: { accountId, customFieldsPatch: { [fieldId as CustomFieldId]: link } } })
+  try {
+    // Conditional on the value read above: the webhook may store a resume link in between, and it must win.
+    await client.account.update({
+      account: { accountId, customFieldsPatch: { [fieldId as CustomFieldId]: link } },
+      onlyIfCustomField: {
+        fieldId: fieldId as CustomFieldId,
+        ...(raw === undefined || raw === null || raw === '' ? {} : { value: raw }),
+      },
+    })
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'Conflict')) throw error
+    console.log(`The Gaiia order link on account ${accountId} changed while this ran; keeping the new value`)
+    return
+  }
   console.log(`Set the Gaiia order link on account ${accountId}`)
 }
 
-function isCreateLink(value: string): boolean {
+export function isCreateLink(value: string): boolean {
   return /^https:\/\/app\.gaiia\.com\/[^/]+\/orders\/active\/create(\?|$)/.test(value)
 }
 
@@ -128,10 +142,10 @@ function toAddress(location: AccountData['location']): string | undefined {
   return present.length ? JSON.stringify(Object.fromEntries(present)) : undefined
 }
 
-function text(value: unknown): string | undefined {
+export function text(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined
 }
 
-function isOn(value: boolean | string | undefined): boolean {
+export function isOn(value: boolean | string | undefined): boolean {
   return value === true || value === 'true'
 }

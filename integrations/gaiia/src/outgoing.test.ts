@@ -138,8 +138,20 @@ describe('syncOrderLink', () => {
           accountId: 'Account.example',
           customFieldsPatch: { [LINK_FIELD]: buildOrderLink('acme-fiber', stored, config) },
         },
+        onlyIfCustomField: { fieldId: LINK_FIELD },
       },
     ])
+  })
+
+  // The webhook can store the resume link between this script's read and write; a create link over it would let the
+  // next click start a second order.
+  it('keeps a resume link the webhook stored while the script ran', async () => {
+    const { client } = fakeTerros(stored)
+    vi.mocked(client.account.update).mockRejectedValueOnce(
+      Object.assign(new Error('Conflict'), { name: 'TerrosApiError', code: 'Conflict' })
+    )
+
+    await expect(syncOrderLink(update, config, client)).resolves.toBeUndefined()
   })
 
   // A rep who clicks again after Gaiia created the order must resume it, not start a second order.
