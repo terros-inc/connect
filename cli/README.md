@@ -102,8 +102,8 @@ Replace that entry with the `url` entry above.
 The hosted server names its per-endpoint tools as `terros mcp` did
 (`account_get`), but by default it lists three tools that search, describe
 and call them; add `?tools=endpoints` to the address for one tool per
-endpoint. Terros staff can include staff tools by connecting to
-`https://mcp.terros.com/mcp?toolsets=staff`. On a staff connection,
+endpoint. Terros staff get staff tools automatically on
+`https://mcp.terros.com/mcp`, with no extra parameter. On a staff connection,
 `terros_call` accepts an optional top-level `userId` parameter to impersonate
 that user.
 
