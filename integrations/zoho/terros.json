@@ -30,6 +30,18 @@
           "type": "mapping",
           "dataType": "Account",
           "description": "Map a Zoho field name to the Terros account custom field it should populate, e.g. Session_Cancel_Reason -> Cancel Reason"
+        },
+        {
+          "name": "existingAccountTargets",
+          "type": "mapping",
+          "dataType": "None",
+          "description": "Fallback field values that move an account already in Terros to their workflow target, e.g. a do-not-contact Lead_Status. Such a value wins over workflowTargetMap. Any other value leaves an existing account's stage alone; new accounts always get their target. Only the key is used; set the value to anything."
+        },
+        {
+          "name": "workflowTargetMapStages",
+          "type": "mapping",
+          "dataType": "None",
+          "description": "Terros stage IDs (S.*) from which a workflowTargetMap target, e.g. Canceled, moves an account already in Terros. An existing account in any other stage keeps it. Only the key is used; set the value to anything."
         }
       ],
       "authSchema": {},
