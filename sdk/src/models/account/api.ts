@@ -178,6 +178,8 @@ export type AccountMatchSuccess = ApiSuccess<{
   account?: AccountData
   matchedOn?: AccountMatchCriterion
   additionalMatches?: AccountData[]
+  /** Accounts matched, but none the caller can view, so `account` is left out. */
+  filteredByPermission?: boolean
 }>
 
 export type AccountRemoveInput = {
