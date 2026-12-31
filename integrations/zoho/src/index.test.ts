@@ -1,6 +1,8 @@
 // Runs the lead sync against an in-memory Terros behind a stubbed global fetch. Like the API, the fake matches an
 // account by sourceId or externalLeadId, then by address; an upsert without workflowTarget keeps a matched account's
-// stage, and one with a target moves it to the stage the workflow's integration mappings name.
+// stage, and one with a target moves it to the stage the workflow's integration mappings name. The upsert treats an
+// address match as a duplicate, since the sync sends no owner or closer, and applies the company's duplicate
+// preference; account/match leaves out accounts the caller cannot view.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { handler } from './index.ts'
 
@@ -45,6 +47,8 @@ const lead = {
 
 class FakeTerros {
   accounts: Json[] = []
+  /** The company's allowDuplicateAccounts preference; Allow is the platform default. */
+  duplicateAccounts: 'Allow' | 'Warn' | 'Deny' | 'Multiple' | 'Auto' = 'Allow'
   failMatch = false
 
   fetch = async (url: string, init: RequestInit = {}): Promise<Response> => {
@@ -52,23 +56,38 @@ class FakeTerros {
     const body = JSON.parse(String(init.body))
     if (route === 'account/match') {
       if (this.failMatch) return new Response('', { status: 500, statusText: 'Internal Server Error' })
-      return Response.json({ type: 'success', account: this.find(body.sourceId, body.location?.line1) })
+      const matches = this.byId(body.sourceId) ?? this.atAddress(body.location?.line1) ?? []
+      const [account, ...additionalMatches] = matches.filter((a) => !a.hidden)
+      if (!account) return Response.json({ type: 'success', ...(matches.length > 0 && { filteredByPermission: true }) })
+      return Response.json({ type: 'success', account, additionalMatches })
     }
-    if (route === 'account/upsert') return Response.json({ type: 'success', account: this.upsert(body.account) })
+    if (route === 'account/upsert') return Response.json({ type: 'success', account: this.upsert(body) })
     throw new Error(`The fake Terros API has no route ${route}`)
   }
 
-  private find(sourceId: string, line1: string | undefined): Json | undefined {
-    return (
-      this.accounts.find((a) => a.sourceId === sourceId || a.externalLeadId === sourceId) ??
-      this.accounts.find((a) => a.location?.line1 === line1)
-    )
+  private byId(sourceId: string): Json[] | undefined {
+    const matches = this.accounts.filter((a) => a.sourceId === sourceId || a.externalLeadId === sourceId)
+    return matches.length > 0 ? matches : undefined
   }
 
-  private upsert({ workflowTarget, ...input }: Json): Json {
+  private atAddress(line1: string | undefined): Json[] | undefined {
+    const matches = this.accounts.filter((a) => line1 !== undefined && a.location?.line1 === line1)
+    return matches.length > 0 ? matches : undefined
+  }
+
+  private upsert({ requestType, account: { workflowTarget, ...input } }: Json): Json | undefined {
     const stage = workflowTarget === undefined ? {} : { workflowStageId: INTEGRATION_MAPPINGS[workflowTarget] }
-    const existing = this.find(input.sourceId, input.location?.line1)
-    if (existing) return Object.assign(existing, input, stage)
+    const match = input.accountId
+      ? this.accounts.find((a) => a.accountId === input.accountId)
+      : this.byId(input.sourceId)?.[0]
+    if (match) return Object.assign(match, input, stage)
+    if (requestType === 'update') throw new Error('No existing account found matching the provided data')
+
+    const duplicate = this.atAddress(input.location?.line1)?.[0]
+    if (duplicate && this.duplicateAccounts === 'Deny') return undefined
+    if (duplicate && this.duplicateAccounts !== 'Allow' && this.duplicateAccounts !== 'Multiple') {
+      return Object.assign(duplicate, input, stage)
+    }
     const created = { accountId: `Account.example${this.accounts.length + 1}`, ...input, ...stage }
     this.accounts.push(created)
     return created
@@ -121,6 +140,7 @@ test.each([
   ['the Zoho record ID', { sourceId: lead.id }],
   ['address', {}],
 ])('an existing account matched by %s keeps its stage and still gets the other fields', async (_, match) => {
+  terros.duplicateAccounts = 'Warn'
   const account = existingAccount('S.doNotKnock', match)
 
   await sync({ ...lead, Lead_Status: 'New Lead', Email: 'changed@example.test' })
@@ -131,6 +151,38 @@ test.each([
     sourceStatus: 'New Lead',
     resident: { email: 'changed@example.test' },
   })
+})
+
+// Prevents: a lead the upsert turns into a new account, because the company allows a duplicate at the address, arriving
+// with no stage since the address match had dropped its target.
+test.each([
+  ['Allow', {}, 'S.business'],
+  ['Multiple', { Session_Cancel_Reason: 'Moved' }, 'S.canceledInstall'],
+])(
+  'under the %s duplicate preference, a lead matched only by address gets a new account with its stage',
+  async (preference, fields, stage) => {
+    terros.duplicateAccounts = preference as FakeTerros['duplicateAccounts']
+    const rep = existingAccount('S.doNotKnock', {})
+
+    await sync({ ...lead, Lead_Status: 'New Lead', ...fields })
+
+    expect(rep.workflowStageId).toBe('S.doNotKnock')
+    expect(terros.accounts).toMatchObject([rep, { sourceId: lead.id, workflowStageId: stage }])
+  }
+)
+
+// Prevents: an existing account hidden from the lookup reading as a new lead, so the CRM status overwrites its stage.
+test.each([
+  ['S.doNotKnock', { Lead_Status: 'New Lead' }, 'S.doNotKnock'],
+  ['S.sold', { Session_Cancel_Reason: 'Moved' }, 'S.canceledInstall'],
+])('an existing account the sync cannot view, in %s, with %o, ends in %s', async (from, fields, stage) => {
+  const account = existingAccount(from)
+  account.hidden = true
+
+  await sync({ ...lead, ...fields })
+
+  expect(terros.accounts).toHaveLength(1)
+  expect(account.workflowStageId).toBe(stage)
 })
 
 // Prevents: a do-not-contact status from the CRM being swallowed by the keep-the-stage rule.
