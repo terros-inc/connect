@@ -1,0 +1,88 @@
+{
+  "$schema": "./node_modules/@terros-inc/cli/configSchema.json",
+  "appId": "App.w8rLxd93HTmfa4z2kUGSA",
+  "repository": { "url": "https://github.com/terros-inc/connect/tree/main/integrations/fieldroutes" },
+  "scripts": [
+    {
+      "name": "FieldRoutes Send",
+      "description": "Terros to FieldRoutes. Sends an account in one of sendStageIds as a FieldRoutes customer, once, and books one appointment for its Terros appointment date. The FieldRoutes customer ID is saved as the account's externalLeadId.",
+      "entrypoint": "src/send.ts",
+      "type": "outgoing",
+      "dataType": "Account",
+      "slug": "fieldroutes-send",
+      "configSchema": [
+        {
+          "name": "sendStageIds",
+          "type": "string",
+          "description": "Required. Comma-separated Terros stage IDs (S.*). An account in one of them is sent."
+        },
+        {
+          "name": "serviceTypeId",
+          "type": "string",
+          "description": "Required. Numeric FieldRoutes service type ID of the appointment. It must not be a service plan type."
+        },
+        {
+          "name": "routeIds",
+          "type": "string",
+          "description": "Optional. Comma-separated numeric FieldRoutes route IDs whose spots may take the appointment. Blank uses any route open to the API on the appointment date."
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "description": "Optional. When on, Send reads from FieldRoutes and logs what it would create, and changes nothing in FieldRoutes or Terros."
+        }
+      ],
+      "authSchema": {
+        "subdomain": "The first part of your FieldRoutes address, such as acme for acme.fieldroutes.com.",
+        "authenticationKey": "FieldRoutes API authentication key that your FieldRoutes account team issued for Terros.",
+        "authenticationToken": "FieldRoutes API authentication token issued with that key."
+      },
+      "permissions": ["account:list", "account:save", "company:read", "event:read"]
+    },
+    {
+      "name": "FieldRoutes Sync",
+      "description": "FieldRoutes to Terros. Every run reads appointments FieldRoutes updated recently and moves each matching Terros account to the stage mapped for its appointment status. Set the install's schedule to rate(10 minutes).",
+      "entrypoint": "src/sync.ts",
+      "type": "scheduled",
+      "cron": "rate(10 minutes)",
+      "slug": "fieldroutes-sync",
+      "configSchema": [
+        {
+          "name": "workflowId",
+          "type": "workflow",
+          "description": "Required. Choose the Terros workflow whose stages appointments can move accounts to."
+        },
+        {
+          "name": "serviceTypeId",
+          "type": "string",
+          "description": "Required. Numeric FieldRoutes service type ID of the appointments to follow, the same one Send books."
+        },
+        {
+          "name": "resultStages",
+          "type": "mapping",
+          "dataType": "None",
+          "valueType": "workflow-stage",
+          "workflowField": "workflowId",
+          "keyOptions": ["Completed", "Cancelled", "Rescheduled", "No Show"],
+          "description": "Map each FieldRoutes appointment status to a stage chosen from the selected workflow. Statuses not listed are left alone."
+        },
+        {
+          "name": "lookbackDays",
+          "type": "number",
+          "description": "Optional. Days before today (Pacific time) that each run reads again. Defaults to 1, which reads today and yesterday."
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "description": "Optional. When on, Sync logs the accounts it would move and moves none."
+        }
+      ],
+      "authSchema": {
+        "subdomain": "The first part of your FieldRoutes address, such as acme for acme.fieldroutes.com.",
+        "authenticationKey": "FieldRoutes API authentication key that your FieldRoutes account team issued for Terros.",
+        "authenticationToken": "FieldRoutes API authentication token issued with that key."
+      },
+      "permissions": ["account:list", "account:save"]
+    }
+  ]
+}
